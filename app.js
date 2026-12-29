@@ -203,6 +203,206 @@
     }
   }
 
+  // Salva un doc meta (mutuo, patrimonio, ricorrenti); lancia se non riesce
+  async function saveMeta(doc, data) {
+    const json = await asCall({ action: 'save_meta', doc, json: JSON.stringify(data) });
+    if (json.status !== 'ok') throw new Error(json.message);
+  }
+
+  // ─── Modali ───────────────────────────────────────────────────
+  // Tutte <dialog>: focus, Esc e sfondo inerte li gestisce il browser.
+  //   data-close / data-dismiss  pulsanti che chiudono
+  //   data-guard                 chiede conferma se ci sono modifiche non salvate
+  // confirmDialog() e noticeDialog() sostituiscono confirm() e alert().
+  const askModal = document.getElementById('askModal');
+
+  function formSnapshot(dlg) {
+    return JSON.stringify([...dlg.querySelectorAll('input,select,textarea')].map(f => f.value));
+  }
+
+  function openModal(dlg) {
+    if (!dlg.open) dlg.showModal();
+    dlg.querySelector('.modal-body').scrollTop = 0;
+    dlg._snapshot = formSnapshot(dlg);
+  }
+
+  function closeModal(dlg) { if (dlg.open) dlg.close(); }
+
+  // Chiusura chiesta dall'utente senza scegliere (X, sfondo, Esc)
+  async function requestClose(dlg) {
+    if (dlg.dataset.busy) return;
+    if ('guard' in dlg.dataset && formSnapshot(dlg) !== dlg._snapshot) {
+      const ok = await confirmDialog({
+        title: 'Scartare le modifiche?',
+        text: 'Quello che hai cambiato in questa finestra non è ancora salvato.',
+        confirm: 'Scarta', cancel: 'Continua a modificare',
+      });
+      if (!ok) return;
+    }
+    closeModal(dlg);
+  }
+
+  document.querySelectorAll('dialog.modal').forEach(dlg => {
+    let downOnBackdrop = false; // un trascinamento partito da dentro non deve chiudere
+    dlg.addEventListener('pointerdown', e => { downOnBackdrop = e.target === dlg; });
+    dlg.addEventListener('click', e => {
+      if (e.target.closest('[data-dismiss]')) { if (!dlg.dataset.busy) closeModal(dlg); return; }
+      if (e.target.closest('[data-close]') || (e.target === dlg && downOnBackdrop)) requestClose(dlg);
+    });
+    dlg.addEventListener('cancel', e => {
+      if (e.target !== dlg) return; // anche <input type=file> emette "cancel"
+      e.preventDefault();
+      requestClose(dlg);
+    });
+  });
+
+  function modalFeedback(id, msg) {
+    const el = document.getElementById(id);
+    el.textContent = msg || '';
+    el.className = 'form-feedback' + (msg ? ' visible error' : '');
+    if (msg) el.scrollIntoView({ block: 'nearest' });
+  }
+
+  // Esegue fn con il pulsante occupato e la modale non chiudibile
+  async function whileBusy(btn, label, fn) {
+    const dlg = btn.closest('dialog');
+    const prima = [...btn.childNodes];
+    btn.disabled = true;
+    btn.textContent = label;
+    if (dlg) dlg.dataset.busy = '1';
+    try { return await fn(); }
+    finally {
+      btn.disabled = false;
+      btn.replaceChildren(...prima);
+      if (dlg) delete dlg.dataset.busy;
+    }
+  }
+
+  // Domanda con risposta true/false. Con `run` la modale resta aperta finché
+  // l'operazione non riesce; se fallisce mostra l'errore e si può riprovare.
+  let askQueue = Promise.resolve();
+  function confirmDialog(opts) {
+    askQueue = askQueue.then(() => new Promise(resolve => {
+      const { title, text = '', confirm = 'Conferma', cancel = 'Annulla', danger = true, run = null, busy = 'Attendi…' } = opts;
+      const okBtn = document.getElementById('askOk');
+      const noBtn = document.getElementById('askCancel');
+      let answer = false;
+      document.getElementById('askTitle').textContent = title;
+      document.getElementById('askText').textContent = text;
+      modalFeedback('askFeedback', '');
+      okBtn.textContent = confirm;
+      okBtn.className = 'btn ' + (danger ? 'btn-danger' : 'btn-primary');
+      noBtn.textContent = cancel || '';
+      noBtn.hidden = !cancel;
+      okBtn.onclick = async () => {
+        if (run) {
+          modalFeedback('askFeedback', '');
+          try { await whileBusy(okBtn, busy, run); }
+          catch (e) { modalFeedback('askFeedback', `Operazione non riuscita: ${e.message}`); return; }
+        }
+        answer = true;
+        closeModal(askModal);
+      };
+      askModal.addEventListener('close', () => resolve(answer), { once: true });
+      openModal(askModal);
+      (cancel && danger ? noBtn : okBtn).focus();
+    }));
+    return askQueue;
+  }
+
+  function noticeDialog(title, text) {
+    return confirmDialog({ title, text, confirm: 'Ho capito', cancel: null, danger: false });
+  }
+
+  // Esito positivo di un'azione: non interrompe
+  function toast(msg) {
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.setAttribute('role', 'status');
+    el.innerHTML = ic('check');
+    el.append(msg);
+    document.getElementById('toastRoot').appendChild(el);
+    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 320); }, 3200);
+  }
+
+  function ic(name) { return `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`; }
+
+  // ─── Colori dei grafici: letti dai token CSS del tema attivo ──
+  function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+  function chartTheme() {
+    const T = {
+      ent: cssVar('--chart-ent'), usc: cssVar('--chart-usc'), accent: cssVar('--accent'),
+      text: cssVar('--text'), soft: cssVar('--text-soft'), grid: cssVar('--chart-grid'),
+      surface: cssVar('--surface'), empty: cssVar('--surface-2'), rest: cssVar('--border-strong'),
+    };
+    const D = Chart.defaults;
+    D.color = T.soft;
+    D.borderColor = T.grid;
+    D.font.family = 'Archivo, system-ui, sans-serif';
+    D.font.size = 12;
+    D.maintainAspectRatio = false;
+    D.animation = false; // si ridisegnano a ogni modifica: l'animazione sarebbe solo attesa
+    Object.assign(D.plugins.legend.labels, { usePointStyle: true, pointStyle: 'circle', boxWidth: 8, boxHeight: 8, padding: 16 });
+    Object.assign(D.plugins.tooltip, { backgroundColor: T.text, titleColor: T.surface, bodyColor: T.surface, padding: 10, cornerRadius: 8, boxPadding: 4, usePointStyle: true });
+    return T;
+  }
+
+  const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const alpha  = (hex, a) => `rgba(${hexRgb(hex).join(',')},${a})`;
+  function mixHex(a, b, t) { // t = quota di a
+    const A = hexRgb(a), B = hexRgb(b);
+    return '#' + A.map((v, i) => Math.round(v * t + B[i] * (1 - t)).toString(16).padStart(2, '0')).join('');
+  }
+  function luminance(hex) {
+    const [r, g, b] = hexRgb(hex).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  // Cella heatmap: una sola tinta dal chiaro allo scuro, testo sempre leggibile
+  function heatCell(color, surface, intensity) {
+    const bg = mixHex(color, surface, 0.12 + intensity * 0.88);
+    const l = luminance(bg);
+    return `background:${bg};color:${1.05 / (l + 0.05) > (l + 0.05) / 0.05 ? '#ffffff' : '#000000'}`;
+  }
+  // n gradazioni della stessa tinta, dalla più piena alla più tenue
+  const ramp = (color, surface, n) => Array.from({ length: n }, (_, i) => mixHex(color, surface, 1 - 0.58 * i / Math.max(n - 1, 1)));
+
+  function donutChart(canvasId, labels, values, colors, T, center = null) {
+    const tot = values.reduce((a, b) => a + b, 0) || 1;
+    return new Chart(document.getElementById(canvasId), {
+      type: 'doughnut',
+      data: { labels, datasets: [{ data: values, backgroundColor: colors, borderWidth: 2, borderColor: T.surface, hoverOffset: 4 }] },
+      options: {
+        responsive: true, cutout: '66%', layout: { padding: 4 },
+        plugins: {
+          legend: { position: 'bottom', labels: { padding: 10, generateLabels: chart => labels.map((l, i) => ({
+            text: `${l} ${Math.round(values[i] / tot * 100)}%`, index: i, hidden: !chart.getDataVisibility(i),
+            fillStyle: colors[i], strokeStyle: colors[i], lineWidth: 0, fontColor: T.soft, pointStyle: 'circle',
+          })) } },
+          tooltip: { callbacks: { label: ctx => ` ${fmtEur(ctx.parsed)} (${fmtPct(ctx.parsed / tot * 100)})` } },
+        },
+      },
+      plugins: center ? [{
+        id: 'centro',
+        afterDraw({ ctx, chartArea: a }) {
+          const x = (a.left + a.right) / 2, y = (a.top + a.bottom) / 2;
+          ctx.save();
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillStyle = T.text; ctx.font = '600 18px Archivo, system-ui, sans-serif';
+          ctx.fillText(center[0], x, y - 8);
+          ctx.fillStyle = T.soft; ctx.font = '13px Archivo, system-ui, sans-serif';
+          ctx.fillText(center[1], x, y + 13);
+          ctx.restore();
+        },
+      }] : [],
+    });
+  }
+
+  // Assi: sempre il punto delle migliaia (4.000 € come 25.000 €)
+  function fmtAxis(v) { return v.toLocaleString('it-IT', { useGrouping: 'always' }) + ' €'; }
+
+  function fmtPct(n) { return n.toLocaleString('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%'; }
+
   // ─── Elementi DOM ─────────────────────────────────────────────
   const layout       = document.getElementById('layout');
   const hamburgerBtn = document.getElementById('hamburgerBtn');
@@ -217,7 +417,14 @@
     hamburgerBtn.setAttribute('aria-expanded', state.sidebarOpen);
   }
 
-  hamburgerBtn.addEventListener('click', () => toggleSidebar());
+  // Desktop: aperta, e ricorda la scelta. Tablet/telefono: a scomparsa.
+  const isDrawer = () => window.matchMedia('(max-width: 1024px)').matches;
+  toggleSidebar(!isDrawer() && localStorage.getItem('bm-sidebar') !== 'chiusa');
+  hamburgerBtn.addEventListener('click', () => {
+    toggleSidebar();
+    if (!isDrawer()) localStorage.setItem('bm-sidebar', state.sidebarOpen ? 'aperta' : 'chiusa');
+  });
+  window.matchMedia('(max-width: 1024px)').addEventListener('change', e => toggleSidebar(!e.matches && localStorage.getItem('bm-sidebar') !== 'chiusa'));
 
   // Mobile: pulsante "Altro" della bottom-nav e backdrop
   document.getElementById('bnavMenu').addEventListener('click', () => toggleSidebar());
@@ -238,7 +445,7 @@
     renderActiveSection(target);
 
     // Mobile/tablet: chiudi la sidebar dopo la scelta
-    if (window.matchMedia('(max-width: 1024px)').matches) toggleSidebar(false);
+    if (isDrawer()) toggleSidebar(false);
     window.scrollTo(0, 0);
   }
 
@@ -246,40 +453,19 @@
   bnavItems.forEach(item => item.addEventListener('click', () => showSection(item.dataset.section)));
 
   // ─── Tema ─────────────────────────────────────────────────────
-  themeToggle.addEventListener('click', () => {
-    state.theme = (state.theme === 'dark') ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', state.theme === 'light' ? 'light' : '');
-    updateThemeIcon();
-    localStorage.setItem('instrumenta-theme', state.theme);
-  });
-
+  state.theme = document.documentElement.dataset.theme; // già applicato nel <head>
   updateThemeIcon();
 
-  function updateThemeIcon() {
-    const isDark = state.theme === 'dark';
-    themeToggle.innerHTML = isDark
-      ? `<svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-           <circle cx="8" cy="8" r="3.5" stroke="currentColor" stroke-width="1.4"/>
-           <line x1="8" y1="1" x2="8" y2="2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-           <line x1="8" y1="13.5" x2="8" y2="15" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-           <line x1="1" y1="8" x2="2.5" y2="8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-           <line x1="13.5" y1="8" x2="15" y2="8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-           <line x1="3.05" y1="3.05" x2="4.11" y2="4.11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-           <line x1="11.89" y1="11.89" x2="12.95" y2="12.95" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-           <line x1="12.95" y1="3.05" x2="11.89" y2="4.11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-           <line x1="4.11" y1="11.89" x2="3.05" y2="12.95" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-         </svg>`
-      : `<svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-           <path d="M13.5 10.5A6 6 0 0 1 5.5 2.5a6 6 0 1 0 8 8z" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-         </svg>`;
-  }
-
-  // Ripristino tema salvato (default: light)
-  const savedTheme = localStorage.getItem('instrumenta-theme') ?? 'light';
-  state.theme = savedTheme;
-  if (savedTheme === 'light') {
-    document.documentElement.setAttribute('data-theme', 'light');
+  themeToggle.addEventListener('click', () => {
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = state.theme;
+    localStorage.setItem('instrumenta-theme', state.theme);
     updateThemeIcon();
+    renderActiveSection(); // i grafici leggono i colori dal tema
+  });
+
+  function updateThemeIcon() {
+    themeToggle.innerHTML = ic(state.theme === 'dark' ? 'sun' : 'moon');
   }
 
   // ─── Form Inserimento ─────────────────────────────────────────
@@ -308,12 +494,15 @@
   fieldData.valueAsDate = new Date();
 
   function makePill(cat) {
-    const pill = document.createElement('div');
-    pill.className = 'cat-pill';
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = 'chip';
     pill.textContent = cat;
+    pill.setAttribute('aria-pressed', 'false');
     pill.addEventListener('click', () => {
-      document.querySelectorAll('.cat-pill').forEach(p => p.classList.remove('selected','uscita','entrata'));
-      pill.classList.add('selected', currentType);
+      categoryGrid.querySelectorAll('.chip:not(.chip-more)').forEach(p => { p.classList.remove('active'); p.setAttribute('aria-pressed', 'false'); });
+      pill.classList.add('active');
+      pill.setAttribute('aria-pressed', 'true');
       selectedCategory = cat;
     });
     return pill;
@@ -327,22 +516,20 @@
     cats.principali.forEach(cat => categoryGrid.appendChild(makePill(cat)));
 
     if (cats.extra.length > 0) {
-      const toggleBtn = document.createElement('div');
-      toggleBtn.className = 'cat-pill cat-more';
-      toggleBtn.innerHTML = `<span>altro</span> <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 4l3 3 3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-      toggleBtn.dataset.open = 'false';
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'chip chip-more';
+      toggleBtn.innerHTML = `<span>Altre</span>${ic('down')}`;
+      toggleBtn.setAttribute('aria-expanded', 'false');
 
       const extraWrap = document.createElement('div');
       extraWrap.className = 'cat-extra-wrap';
       cats.extra.forEach(cat => extraWrap.appendChild(makePill(cat)));
 
       toggleBtn.addEventListener('click', () => {
-        const isOpen = toggleBtn.dataset.open === 'true';
-        toggleBtn.dataset.open = isOpen ? 'false' : 'true';
-        extraWrap.classList.toggle('visible', !isOpen);
-        toggleBtn.innerHTML = !isOpen
-          ? `<span>meno</span> <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 6l3-3 3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`
-          : `<span>altro</span> <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 4l3 3 3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+        const open = extraWrap.classList.toggle('visible');
+        toggleBtn.setAttribute('aria-expanded', open);
+        toggleBtn.firstElementChild.textContent = open ? 'Meno' : 'Altre';
       });
 
       categoryGrid.appendChild(toggleBtn);
@@ -354,8 +541,8 @@
     currentType = type;
     document.querySelectorAll('.type-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.type === type);
+      btn.setAttribute('aria-pressed', btn.dataset.type === type);
     });
-    btnSubmit.className = 'btn-submit' + (type === 'entrata' ? ' entrata' : '');
     renderCategories();
   }
 
@@ -366,7 +553,8 @@
   function showFeedback(msg, type) {
     formFeedback.textContent = msg;
     formFeedback.className = `form-feedback visible ${type}`;
-    setTimeout(() => { formFeedback.className = 'form-feedback'; }, 4000);
+    clearTimeout(showFeedback.t);
+    showFeedback.t = setTimeout(() => { formFeedback.className = 'form-feedback'; }, type === 'error' ? 8000 : 4000);
   }
 
   function resetForm() {
@@ -384,8 +572,10 @@
     const costo       = document.getElementById('fieldCosto').value;
     const descrizione = document.getElementById('fieldDescrizione').value.trim();
 
-    if (!data || !costo || !descrizione || !selectedCategory) {
-      showFeedback('⚠ Compila tutti i campi obbligatori.', 'error');
+    const mancanti = [[data, 'data', 'fieldData'], [costo, 'costo', 'fieldCosto'], [descrizione, 'descrizione', 'fieldDescrizione'], [selectedCategory, 'categoria']].filter(c => !c[0]);
+    if (mancanti.length) {
+      showFeedback(`Per salvare manca: ${mancanti.map(c => c[1]).join(', ')}.`, 'error');
+      if (mancanti[0][2]) document.getElementById(mancanti[0][2]).focus();
       return;
     }
 
@@ -393,40 +583,36 @@
     const tipo          = currentType === 'entrata' ? 'Entrate' : 'Uscite';
     const costoNum      = parseImporto(costo);
     if (isNaN(costoNum) || costoNum <= 0) {
-      showFeedback('⚠ Importo non valido (es. 42,50 o 1850).', 'error');
+      showFeedback('Importo non valido: scrivi un numero maggiore di zero, es. 42,50.', 'error');
       return;
     }
     const costoFmt      = fmtCostoStore(costoNum);
 
     const row = [data, costoFmt, descrizione, selectedCategory, tipo, mese, anno];
 
-    btnSubmit.textContent = 'Salvataggio…';
-    btnSubmit.disabled = true;
-
     try {
-      const json = await asCall({ action: 'append', row: JSON.stringify(row) });
-      if (json.status !== 'ok') throw new Error(json.message);
-      // Aggiorna i dati in memoria: elenco, dashboard e grafici la vedono subito
-      allRows.push({ ...json.doc, rowIndex: allRows.length + 1 });
-      showFeedback('✓ Voce salvata correttamente.', 'success');
+      await whileBusy(btnSubmit, 'Salvataggio…', async () => {
+        const json = await asCall({ action: 'append', row: JSON.stringify(row) });
+        if (json.status !== 'ok') throw new Error(json.message);
+        // Aggiorna i dati in memoria: elenco, dashboard e grafici la vedono subito
+        allRows.push({ ...json.doc, rowIndex: allRows.length + 1 });
+      });
+      showFeedback(`Salvata: ${descrizione}, ${fmtEur(costoNum)}.`, 'success');
       resetForm();
+      document.getElementById('emptyHint').hidden = true;
     } catch(e) {
-      showFeedback('✗ Errore durante il salvataggio. Riprova.', 'error');
-    } finally {
-      btnSubmit.innerHTML = `<svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7h10M8 3l4 4-4 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg> Salva`;
-      btnSubmit.disabled = false;
+      noticeDialog('Voce non salvata', `I dati inseriti sono ancora nel modulo: controlla la connessione e riprova.\n\nDettaglio: ${e.message}`);
     }
   });
 
-  // ─── Anno corrente nel badge ───────────────────────────────────
-  document.getElementById('yearBadge').textContent = new Date().getFullYear();
-  renderCategories();
+  setType('uscita');
+  document.getElementById('emptyHintAdd').addEventListener('click', () => showSection('inserimento'));
 
   // ─── Elenco spese ─────────────────────────────────────────────
   const TUTTE_CAT = [...CATEGORIE.uscita.principali, ...CATEGORIE.uscita.extra, ...CATEGORIE.entrata.principali].filter((v,i,a)=>a.indexOf(v)===i).sort();
 
   let allRows = [];
-  let sortDir = 'desc'; // default: più recente prima
+  let sortKey = 'data', sortDir = 'desc'; // default: più recente prima
   const selected = new Set(); // ord delle voci selezionate (stabile, a differenza di rowIndex)
   let visibleRows = [];
 
@@ -435,8 +621,7 @@
   const tableLoading = document.getElementById('tableLoading');
   const tableEmpty   = document.getElementById('tableEmpty');
   const elencoCount  = document.getElementById('elencoCount');
-  const deleteModal  = document.getElementById('deleteModal');
-  const modalDesc    = document.getElementById('modalDesc');
+  let dataLoaded = false; // distingue "sto caricando" da "non c'è nulla"
 
   // Popola select categoria nei filtri
   const fCatEl = document.getElementById('fCategoria');
@@ -448,15 +633,9 @@
   const loadingBanner = (() => {
     const el = document.createElement('div');
     el.id = 'globalLoading';
-    el.style.cssText = `position:fixed;bottom:20px;right:20px;z-index:999;
-      background:var(--bg2);border:1px solid var(--border-idle);border-radius:12px;
-      padding:12px 18px;font-size:13px;color:var(--text-secondary);
-      display:flex;align-items:center;gap:10px;box-shadow:0 4px 20px rgba(0,0,0,0.15);`;
-    el.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" class="spin" style="flex-shrink:0;">
-      <circle cx="8" cy="8" r="6" stroke="var(--border-hover)" stroke-width="2"/>
-      <path d="M8 2a6 6 0 0 1 6 6" stroke="var(--accent-blue)" stroke-width="2" stroke-linecap="round"/>
-    </svg> Caricamento dati…`;
-    document.body.appendChild(el);
+    el.className = 'toast';
+    el.innerHTML = '<svg class="ic spin" aria-hidden="true"><use href="#i-refresh"/></svg>Caricamento dati…';
+    document.getElementById('toastRoot').appendChild(el);
     return el;
   })();
 
@@ -488,6 +667,7 @@
     mAllRate       = json.mutuo      || [];
     patrimonioRows = json.patrimonio || [];
     ricorrentiRows = json.ricorrenti || [];
+    dataLoaded     = true;
     loadingBanner.remove();
     renderActiveSection();
   }
@@ -497,7 +677,7 @@
       // Usa cache se disponibile e non forzato refresh
       if (!forceRefresh) {
         const cached = loadCache();
-        if (cached) { applyData(cached); return; }
+        if (cached) { applyData(cached); return true; }
       }
 
       const json = await asCall({ action: 'read_all' });
@@ -507,20 +687,33 @@
       applyData(json);
 
     } catch(e) {
-      loadingBanner.innerHTML = `<span style="color:var(--accent-red);">⚠ Errore caricamento. Ricarica la pagina.</span>`;
-      setTimeout(() => loadingBanner.remove(), 5000);
+      loadingBanner.remove();
+      const riprova = await confirmDialog({
+        title: 'Dati non caricati',
+        text: `Controlla la connessione e riprova.\n\nDettaglio: ${e.message}`,
+        confirm: 'Riprova', cancel: 'Chiudi', danger: false,
+      });
+      if (riprova) return initApp(true);
+      if (!dataLoaded) {
+        tableLoading.style.display = 'none';
+        tableEmpty.textContent = 'Dati non caricati. Premi "Aggiorna" per riprovare.';
+        tableEmpty.style.display = 'block';
+      }
+      return false;
     }
+    return true;
   }
 
   async function loadSheetData() {
     // Ora è solo un alias che riapplica i filtri se i dati ci sono già
-    if (allRows.length) {
+    if (dataLoaded) {
       tableLoading.style.display = 'none';
       populateAnnoFilter();
       applyFilters();
       return;
     }
-    // Altrimenti mostra loading e aspetta initApp
+    // Altrimenti mostra loading e aspetta initApp (se è già fallito, resta il suo messaggio)
+    if (tableEmpty.textContent.startsWith('Dati non caricati')) return;
     tableLoading.style.display = 'flex';
     speseTable.style.display = 'none';
     tableEmpty.style.display = 'none';
@@ -535,13 +728,33 @@
     fAnnoEl.value = anni.includes(prev) ? prev : '';
   }
 
+  // ─── Ricerca: tutte le parole devono comparire nella voce ─────
+  const fCerca = document.getElementById('fCerca');
+  const senzaAccenti = t => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const importoConSegno = r => (r.tipo === 'Uscite' ? -1 : 1) * parseCosto(r.costo);
+
+  function corrisponde(r, parole) {
+    const testo = senzaAccenti(`${r.descrizione} ${r.categoria} ${r.tipo}`);
+    return parole.every(p => {
+      if (testo.includes(p)) return true;
+      if (p.includes('/')) return formatDataDisplay(r.data).includes(p);
+      if (!/^\d[\d.,]*$/.test(p)) return false;
+      // Importo dall'inizio: "50" trova 50,91; valgono 1.818,23, 1818,23 e 1818.23
+      const costo = parseCosto(r.costo).toFixed(2);
+      return costo.replace('.', ',').startsWith(p) || costo.startsWith(p) || fmtEur(parseCosto(r.costo)).startsWith(p);
+    });
+  }
+
   function applyFilters() {
     const fAnno     = document.getElementById('fAnno').value;
     const fMese     = document.getElementById('fMese').value;
     const fTipo     = document.getElementById('fTipo').value;
     const fCat      = document.getElementById('fCategoria').value;
+    const parole    = senzaAccenti(fCerca.value).split(/\s+/).filter(Boolean);
+    document.getElementById('fCercaX').hidden = !fCerca.value;
 
     const filtered = allRows.filter(r => {
+      if (parole.length && !corrisponde(r, parole)) return false;
       if (fAnno && r.anno !== fAnno) return false;
       if (fMese && String(r.mese) !== fMese) return false;
       if (fTipo && r.tipo !== fTipo) return false;
@@ -549,10 +762,15 @@
       return true;
     });
 
-    // Ordina per data (a parità di data, per ordine di inserimento)
+    // A parità di valore decide la data, poi l'ordine di inserimento
+    const verso = sortDir === 'desc' ? -1 : 1;
+    const perData = (a, b) => String(a.data).localeCompare(String(b.data)) || (a.ord - b.ord);
     filtered.sort((a, b) => {
-      const c = String(a.data).localeCompare(String(b.data)) || (a.ord - b.ord);
-      return sortDir === 'desc' ? -c : c;
+      if (sortKey === 'data') return verso * perData(a, b);
+      const c = sortKey === 'costo'
+        ? importoConSegno(a) - importoConSegno(b)
+        : String(a[sortKey]).localeCompare(String(b[sortKey]), 'it', { sensitivity: 'base', numeric: true });
+      return c ? verso * c : -perData(a, b);
     });
 
     // La selezione resta limitata alle voci visibili: un'azione di gruppo
@@ -561,7 +779,11 @@
     [...selected].forEach(o => { if (!visibili.has(o)) selected.delete(o); });
     visibleRows = filtered;
 
-    elencoCount.textContent = `${filtered.length} ${filtered.length === 1 ? 'voce' : 'voci'}`;
+    const conFiltri = Boolean(fAnno || fMese || fTipo || fCat || parole.length);
+    elencoCount.textContent = conFiltri
+      ? `${filtered.length} di ${allRows.length} voci`
+      : `${filtered.length} ${filtered.length === 1 ? 'voce' : 'voci'}`;
+    document.getElementById('btnClearFilters').hidden = !conFiltri;
     renderTable(filtered);
     updateBulkBar();
   }
@@ -580,6 +802,7 @@
     const btnAll = document.getElementById('btnBulkAll');
     btnAll.classList.toggle('active', allSel);
     btnAll.title = allSel ? 'Deseleziona tutto' : 'Seleziona tutte le voci filtrate';
+    btnAll.setAttribute('aria-label', btnAll.title);
     if (!n) return;
     const sel = visibleRows.filter(r => selected.has(r.ord));
     const saldo = sel.reduce((s, r) => s + (r.tipo === 'Uscite' ? -1 : 1) * parseCosto(r.costo), 0);
@@ -616,21 +839,31 @@
     if (rows.length) askDeleteRows(rows);
   });
 
-  // Esc: chiude la modale aperta, altrimenti svuota la selezione
+  // Esc svuota la selezione (se c'è una modale aperta ci pensa lei)
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    if (csvReportModal.style.display === 'flex') { csvReportModal.style.display = 'none'; csvReport = null; return; }
-    if (editModal.style.display === 'flex') { editModal.style.display = 'none'; return; }
-    if (deleteModal.style.display === 'flex') { deleteModal.style.display = 'none'; deleteRows = null; return; }
+    if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+    if (!notifPanel.hidden) { notifPanel.hidden = true; return; }
     if (state.activeSection === 'elenco' && selected.size) clearSelection();
   });
 
-  // Sort click sul th Data
-  document.getElementById('thData').addEventListener('click', () => {
-    sortDir = sortDir === 'desc' ? 'asc' : 'desc';
-    const th = document.getElementById('thData');
-    th.classList.toggle('sort-asc', sortDir === 'asc');
-    th.classList.toggle('sort-desc', sortDir === 'desc');
+  // Tastiera sulle righe: Spazio seleziona, Invio modifica
+  speseBody.addEventListener('keydown', (e) => {
+    const tr = e.target.closest('tr[data-ord]');
+    if (!tr || (e.key !== ' ' && e.key !== 'Enter')) return;
+    e.preventDefault();
+    const r = visibleRows.find(x => x.ord === Number(tr.dataset.ord));
+    if (e.key === ' ') toggleSelect(tr, r.ord); else openEditModal([r]);
+  });
+
+  // Clic su un'intestazione: ordina per quella colonna, un altro clic inverte
+  speseTable.tHead.addEventListener('click', (e) => {
+    const th = e.target.closest('th[data-sort]');
+    if (!th) return;
+    const key = th.dataset.sort;
+    if (key === sortKey) sortDir = sortDir === 'desc' ? 'asc' : 'desc';
+    else { sortKey = key; sortDir = key === 'data' ? 'desc' : 'asc'; } // costo asc = uscite più alte in cima
+    speseTable.tHead.querySelectorAll('th[data-sort]').forEach(t =>
+      t.setAttribute('aria-sort', t !== th ? 'none' : sortDir === 'desc' ? 'descending' : 'ascending'));
     applyFilters();
   });
 
@@ -642,7 +875,7 @@
 
     if (rows.length === 0) {
       speseTable.style.display = 'none';
-      tableEmpty.textContent = allRows.length === 0 ? 'Nessun dato trovato. Connettiti e premi Aggiorna.' : 'Nessuna voce trovata con i filtri selezionati.';
+      tableEmpty.textContent = allRows.length === 0 ? 'Nessuna voce registrata. Aggiungine una o importa un CSV.' : 'Nessuna voce corrisponde alla ricerca o ai filtri scelti.';
       tableEmpty.style.display = 'block';
       return;
     }
@@ -653,6 +886,7 @@
     rows.forEach(r => {
       const tr = document.createElement('tr');
       tr.dataset.ord = r.ord;
+      tr.tabIndex = 0;
       const isUscita = r.tipo === 'Uscite';
       if (selected.has(r.ord)) tr.classList.add('selected');
 
@@ -660,23 +894,23 @@
         <td class="row-grip" title="Seleziona">${GRIP_SVG}</td>
         <td>${formatDataDisplay(r.data)}</td>
         <td title="${escHtml(r.descrizione)}">${escHtml(r.descrizione)}</td>
-        <td><span class="tag tag-neutral">${escHtml(r.categoria)}</span></td>
-        <td><span class="tag ${isUscita ? 'tag-red' : 'tag-green'}">${escHtml(r.tipo)}</span></td>
-        <td class="td-costo ${isUscita ? 'uscita' : 'entrata'}">${fmtEur(parseCosto(r.costo))}</td>`;
+        <td>${escHtml(r.categoria)}</td>
+        <td class="td-soft">${escHtml(r.tipo)}</td>
+        <td class="td-costo ${isUscita ? 'uscita' : 'entrata'}">${isUscita ? '−' : '+'}${fmtEur(parseCosto(r.costo))}</td>`;
       speseBody.appendChild(tr);
 
       // Riga dettaglio (visibile solo su mobile, espansa al tap sulla riga)
       const trD = document.createElement('tr');
       trD.className = 'm-detail';
       trD.innerHTML = `
-        <td colspan="4">
+        <td colspan="6">
           <div class="m-detail-row">
             <span class="m-detail-label">Descrizione</span>
             <span class="m-detail-val">${escHtml(r.descrizione)}</span>
           </div>
           <div class="m-detail-row">
             <span class="m-detail-label">Tipo</span>
-            <span class="m-detail-val"><span class="tag ${isUscita ? 'tag-red' : 'tag-green'}">${escHtml(r.tipo)}</span></span>
+            <span class="m-detail-val">${escHtml(r.tipo)}</span>
           </div>
         </td>`;
       speseBody.appendChild(trD);
@@ -710,9 +944,10 @@
 
   // Dopo una modifica i dati in memoria sono già aggiornati: ridisegna la
   // sezione attiva (elenco, dashboard, tabelle, calendario…)
-  function renderActiveSection() {
-    const s = state.activeSection;
-    if (s === 'elenco')     { populateAnnoFilter(); applyFilters(); }
+  function renderActiveSection(s = state.activeSection) {
+    document.getElementById('emptyHint').hidden = !dataLoaded || allRows.length > 0 ||
+      !['annuale','generale','tabelle','utenze','cashflow','calendario'].includes(s);
+    if (s === 'elenco')     loadSheetData();
     if (s === 'annuale')    renderDashAnnuale();
     if (s === 'generale')   renderDashGenerale();
     if (s === 'tabelle')    renderTabelle();
@@ -741,7 +976,7 @@
     tipoEl.innerHTML = keep + '<option value="Uscite">Uscite</option><option value="Entrate">Entrate</option>';
 
     document.getElementById('emTitle').textContent = single ? 'Modifica voce' : `Modifica ${rows.length} voci`;
-    document.getElementById('emSub').textContent = single ? '' : 'I campi lasciati su "invariato" non vengono toccati.';
+    document.getElementById('emSub').hidden = single;
     document.getElementById('emSingleFields').style.display = single ? '' : 'none';
     if (single) {
       document.getElementById('emData').value  = r.data;
@@ -752,18 +987,14 @@
     } else {
       catEl.value = ''; tipoEl.value = '';
     }
-    document.getElementById('emFeedback').className = 'form-feedback';
-    editModal.style.display = 'flex';
-    if (single) document.getElementById('emDesc').focus();
+    emError('');
+    openModal(editModal);
+    if (single && !isMobile()) document.getElementById('emDesc').focus();
   }
 
-  function emError(msg) {
-    const fb = document.getElementById('emFeedback');
-    fb.textContent = msg;
-    fb.className = 'form-feedback visible error';
-  }
+  function emError(msg) { modalFeedback('emFeedback', msg); }
 
-  document.getElementById('emAnnulla').addEventListener('click', () => { editModal.style.display = 'none'; editRows = null; });
+  editModal.addEventListener('close', () => { editRows = null; });
 
   document.getElementById('emSalva').addEventListener('click', async () => {
     if (!editRows) return;
@@ -794,19 +1025,20 @@
       applyLocal = () => allRows.forEach(r => { if (ords.has(r.ord)) Object.assign(r, fields); });
     }
 
-    btn.disabled = true; btn.textContent = 'Salvataggio…';
+    const n = editRows.length;
+    emError('');
     try {
-      const json = await asCall(params);
-      if (json.status !== 'ok') throw new Error(json.message);
+      await whileBusy(btn, 'Salvataggio…', async () => {
+        const json = await asCall(params);
+        if (json.status !== 'ok') throw new Error(json.message);
+      });
       applyLocal();
-      editModal.style.display = 'none';
-      editRows = null;
+      closeModal(editModal);
       selected.clear();
       renderActiveSection();
+      toast(n === 1 ? 'Voce aggiornata' : `${n} voci aggiornate`);
     } catch(e) {
-      emError('Errore nel salvataggio: ' + e.message);
-    } finally {
-      btn.disabled = false; btn.textContent = 'Salva';
+      emError(`Modifica non salvata, riprova. Dettaglio: ${e.message}`);
     }
   });
 
@@ -822,39 +1054,26 @@
   };
 
   // ─── Eliminazione (una o più voci) ────────────────────────────
-  let deleteRows = null;
-
   function askDeleteRows(rows) {
-    deleteRows = rows;
     const n = rows.length;
-    document.getElementById('modalTitle').textContent = n === 1 ? 'Eliminare questa voce?' : `Eliminare ${n} voci?`;
-    modalDesc.textContent = n === 1
-      ? `"${rows[0].descrizione}" — ${fmtEur(parseCosto(rows[0].costo))}`
-      : `Saldo delle voci selezionate: ${document.getElementById('bulkSum').textContent}. L'operazione non è annullabile.`;
-    deleteModal.style.display = 'flex';
+    const ords = new Set(rows.map(r => r.ord));
+    confirmDialog({
+      title: n === 1 ? 'Eliminare questa voce?' : `Eliminare ${n} voci?`,
+      text: n === 1
+        ? `${rows[0].descrizione}, ${fmtEur(parseCosto(rows[0].costo))} del ${formatDataDisplay(rows[0].data)}.\nNon si può annullare.`
+        : `Saldo delle voci selezionate: ${document.getElementById('bulkSum').textContent}.\nNon si può annullare.`,
+      confirm: n === 1 ? 'Elimina' : `Elimina ${n} voci`,
+      busy: 'Eliminazione…',
+      run: async () => {
+        const json = await asCall({ action: 'delete_many', ords: JSON.stringify([...ords]) });
+        if (json.status !== 'ok') throw new Error(json.message);
+        allRows = allRows.filter(r => !ords.has(r.ord));
+        allRows.forEach((r, i) => { r.rowIndex = i + 1; });
+        selected.clear();
+        renderActiveSection();
+      },
+    }).then(ok => { if (ok) toast(n === 1 ? 'Voce eliminata' : `${n} voci eliminate`); });
   }
-
-  document.getElementById('btnCancelDelete').addEventListener('click', () => {
-    deleteModal.style.display = 'none';
-    deleteRows = null;
-  });
-
-  document.getElementById('btnConfirmDelete').addEventListener('click', async () => {
-    if (!deleteRows) return;
-    const ords = new Set(deleteRows.map(r => r.ord));
-    deleteModal.style.display = 'none';
-    deleteRows = null;
-    try {
-      const json = await asCall({ action: 'delete_many', ords: JSON.stringify([...ords]) });
-      if (json.status !== 'ok') throw new Error(json.message);
-      allRows = allRows.filter(r => !ords.has(r.ord));
-      allRows.forEach((r, i) => { r.rowIndex = i + 1; });
-      selected.clear();
-      renderActiveSection();
-    } catch(e) {
-      alert('Errore nell\'eliminazione: ' + e.message);
-    }
-  });
 
   // Filtri: listener
   ['fAnno','fMese','fTipo','fCategoria'].forEach(id => {
@@ -862,18 +1081,92 @@
   });
 
   document.getElementById('btnClearFilters').addEventListener('click', () => {
-    ['fAnno','fMese','fTipo','fCategoria'].forEach(id => {
+    ['fCerca','fAnno','fMese','fTipo','fCategoria'].forEach(id => {
       document.getElementById(id).value = '';
     });
     applyFilters();
   });
 
-  document.getElementById('btnReload').addEventListener('click', () => {
-    allRows = [];
-    mAllRate = [];
-    sessionStorage.removeItem(CACHE_KEY);
-    initApp(true).then(() => { populateAnnoFilter(); applyFilters(); });
+  let cercaTimer;
+  fCerca.addEventListener('input', () => { clearTimeout(cercaTimer); cercaTimer = setTimeout(applyFilters, 150); });
+  function svuotaRicerca() { fCerca.value = ''; clearTimeout(cercaTimer); applyFilters(); fCerca.focus(); }
+  document.getElementById('fCercaX').addEventListener('click', svuotaRicerca);
+  fCerca.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !fCerca.value) return;
+    e.preventDefault(); e.stopPropagation(); // Esc qui svuota la ricerca, non la selezione
+    svuotaRicerca();
   });
+
+  document.getElementById('btnReload').addEventListener('click', async (e) => {
+    const ok = await whileBusy(e.currentTarget, 'Aggiornamento…', () => initApp(true));
+    if (ok) toast('Dati aggiornati');
+  });
+
+  // ─── Tabelle ordinabili ───────────────────────────────────────
+  // Lavora sulle righe già disegnate: 1° clic ordina, 2° inverte, 3° torna
+  // all'ordine originale. Totali e note restano in fondo, le righe di dettaglio
+  // seguono la loro. La scelta sopravvive ai ridisegni (cambio anno, tema…).
+  const ordini = {}; // id tabella → { col, dir }
+
+  function valoreCella(td) {
+    const t = (td?.textContent || '').trim();
+    if (!t || t === '—' || t === '–') return null;
+    const g = t.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (g) return Number(g[3] + g[2] + g[1]);
+    const n = t.replace(/[\s€%+]/g, '').replace('−', '-');
+    if (/^-?(\d{1,3}(\.\d{3})+|\d+)(,\d+)?$/.test(n)) return Number(n.replace(/\./g, '').replace(',', '.'));
+    const m = Math.max(MESI_COMPLETI.indexOf(t), MESI_LABEL.indexOf(t));
+    return m >= 0 ? m : t;
+  }
+
+  function enableSort(table) {
+    if (!table?.tHead || !table.tBodies.length) return;
+    const body = table.tBodies[0];
+    const gruppi = [], coda = [];
+    [...body.rows].forEach(tr => {
+      if (tr.matches('.tot-row, .row-note')) coda.push(tr);
+      else if (tr.matches('.m-detail') && gruppi.length) gruppi[gruppi.length - 1].push(tr);
+      else gruppi.push([tr]);
+    });
+    const key = table.id || table.closest('[id$="Wrap"]')?.id;
+    const ths = [...table.tHead.rows[0].cells];
+    let stato = (key && ordini[key]) || null;
+
+    const ordinati = ({ col, dir }) => {
+      const v = new Map(gruppi.map(g => [g, valoreCella(g[0].cells[col])]));
+      return [...gruppi].sort((a, b) => {
+        const x = v.get(a), y = v.get(b);
+        if (x === null || y === null) return (x === null) - (y === null); // celle vuote sempre in fondo
+        const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'it', { sensitivity: 'base', numeric: true });
+        return dir === 'asc' ? c : -c;
+      });
+    };
+    const applica = () => {
+      body.append(...(stato ? ordinati(stato) : gruppi).flat(), ...coda);
+      ths.forEach((th, i) => th.setAttribute('aria-sort', stato?.col !== i ? 'none' : stato.dir === 'asc' ? 'ascending' : 'descending'));
+      if (key) ordini[key] = stato;
+    };
+
+    ths.forEach((th, col) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'th-sort';
+      btn.append(...th.childNodes);
+      th.append(btn);
+      th.addEventListener('click', () => {
+        if (stato?.col !== col) {
+          const numerica = gruppi.some(g => typeof valoreCella(g[0].cells[col]) === 'number');
+          stato = { col, dir: numerica ? 'desc' : 'asc', primo: true };
+          // Se è già in quest'ordine il clic sembrerebbe non fare nulla
+          if (ordinati(stato).every((g, i) => g === gruppi[i])) stato.dir = stato.dir === 'asc' ? 'desc' : 'asc';
+        } else if (stato.primo) stato = { col, dir: stato.dir === 'asc' ? 'desc' : 'asc' };
+        else stato = null;
+        applica();
+      });
+    });
+    if (stato && stato.col >= ths.length) stato = null; // la vista ora ha meno colonne
+    applica();
+  }
 
   // ─── Dashboard Annuale ────────────────────────────────────────
   const MESI_LABEL    = ['Gen','Feb','Mar','Apr','Mag','Giu','Lug','Ago','Set','Ott','Nov','Dic'];
@@ -891,7 +1184,7 @@
   }
 
   function fmtEur(val) {
-    return val.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+    return val.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' }) + ' €';
   }
 
   // I costi in archivio possono essere "1.850,00" (it-IT, formato con cui
@@ -910,9 +1203,11 @@
   function populateAnnoSelect() {
     const sel  = document.getElementById('annoDashSelect');
     const anni = [...new Set(allRows.map(r => r.anno).filter(Boolean))].sort((a,b) => b - a);
+    const prev = sel.value; // conserva l'anno scelto quando la vista si ridisegna
+    const cur  = String(new Date().getFullYear());
     sel.innerHTML = anni.map(a => `<option value="${a}">${a}</option>`).join('');
-    const cur = String(new Date().getFullYear());
-    if (anni.includes(cur)) sel.value = cur;
+    if (anni.includes(prev)) sel.value = prev;
+    else if (anni.includes(cur)) sel.value = cur;
   }
 
   function filterRows(rows, { anno, mese }) {
@@ -935,6 +1230,7 @@
 
   function buildDash() {
     destroyCharts();
+    const T = chartTheme(), gridColor = T.grid, textColor = T.soft;
     const f       = getDashFilters();
     const rows    = filterRows(allRows, f);
     const entrate = rows.filter(r => r.tipo === 'Entrate');
@@ -950,8 +1246,7 @@
     const kpiSaldoEl = document.getElementById('kpiSaldo');
     kpiSaldoEl.textContent = fmtEur(saldo);
     kpiSaldoEl.className = 'kpi-value ' + (saldo >= 0 ? 'kpi-green' : 'kpi-red');
-    const pct = totEnt > 0 ? ((saldo / totEnt) * 100).toFixed(1) + '%' : '—';
-    document.getElementById('kpiSaldoPct').textContent = pct;
+    document.getElementById('kpiSaldoPct').textContent = totEnt > 0 ? `${fmtPct(saldo / totEnt * 100)} delle entrate` : '';
 
     // Barre percentuali entrate/uscite
     const totale = totEnt + totUsc;
@@ -963,8 +1258,8 @@
     // Tasso di risparmio
     const risparmio = totEnt > 0 ? ((saldo / totEnt) * 100) : 0;
     const kpiRisp = document.getElementById('kpiRisparmio');
-    kpiRisp.textContent = risparmio.toFixed(1) + '%';
-    kpiRisp.className = 'kpi-value ' + (risparmio >= 0 ? 'kpi-blue' : 'kpi-red');
+    kpiRisp.textContent = fmtPct(risparmio);
+    kpiRisp.className = 'kpi-value ' + (risparmio >= 0 ? '' : 'kpi-red');
 
     // Spesa media giornaliera
     const giorniPeriodo = (() => {
@@ -990,85 +1285,31 @@
     const top10El = document.getElementById('top10List');
     top10El.innerHTML = top10.length ? top10.map(([nome, val]) => `
       <div class="topn-row">
-        <span class="topn-name">${escHtml(nome)}</span>
-        <div class="topn-bar-wrap"><div class="topn-bar" style="width:${(val/top10max*100).toFixed(1)}%"></div></div>
+        <span class="topn-name" title="${escHtml(nome)}">${escHtml(nome)}</span>
         <span class="topn-amount">${fmtEur(val)}</span>
-      </div>`).join('') : '<p style="color:var(--text-hint);font-size:13px;padding:8px 0;">Nessun dato</p>';
+        <div class="topn-bar-wrap"><div class="topn-bar" style="width:${(val/top10max*100).toFixed(1)}%"></div></div>
+      </div>`).join('') : '<p class="empty-line">Nessuna uscita nel periodo.</p>';
 
     // ── Top 5 categorie — grafico donut ──
     const catMap = {};
     uscite.forEach(r => { catMap[r.categoria] = (catMap[r.categoria] || 0) + parseCosto(r.costo); });
-    const top5cat = Object.entries(catMap).sort((a,b) => b[1]-a[1]).slice(0,5);
-    const donutColors = ['#ff3b3b','#ff6b6b','#ff9a9a','#ffbebe','#ffdada'];
+    chartDonut = buildDonut('chartDonut', catMap, T.usc, T);
 
-    chartDonut = new Chart(document.getElementById('chartDonut'), {
-      type: 'doughnut',
-      data: {
-        labels: top5cat.map(c => c[0]),
-        datasets: [{ data: top5cat.map(c => c[1]), backgroundColor: donutColors, borderWidth: 0, hoverOffset: 8 }]
-      },
-      options: {
-        responsive: true, maintainAspectRatio: false,
-        cutout: '58%',
-        plugins: {
-          legend: { display: false },
-          tooltip: { callbacks: { label: ctx => ' ' + fmtEur(ctx.parsed) } }
-        },
-        layout: { padding: 32 }
-      },
-      plugins: [{
-        id: 'outerLabels',
-        afterDraw(chart) {
-          const { ctx, chartArea: { width, height, left, top } } = chart;
-          const cx = left + width / 2;
-          const cy = top  + height / 2;
-          const meta = chart.getDatasetMeta(0);
-          ctx.save();
-          meta.data.forEach((arc, i) => {
-            const angle  = (arc.startAngle + arc.endAngle) / 2;
-            const r      = arc.outerRadius + 18;
-            const x      = cx + Math.cos(angle) * r;
-            const y      = cy + Math.sin(angle) * r;
-            const label  = chart.data.labels[i];
-            const val    = chart.data.datasets[0].data[i];
-            const total  = chart.data.datasets[0].data.reduce((a,b) => a+b, 0);
-            const pctLbl = total > 0 ? (val / total * 100).toFixed(0) + '%' : '';
-            const align  = x < cx ? 'right' : 'left';
-            ctx.fillStyle = donutColors[i];
-            ctx.font      = 'bold 11px DM Sans, sans-serif';
-            ctx.textAlign = align;
-            ctx.fillText(label, x, y - 6);
-            ctx.fillStyle = isDark ? '#888' : '#666';
-            ctx.font      = '10px DM Sans, sans-serif';
-            ctx.fillText(pctLbl, x, y + 7);
-          });
-          ctx.restore();
-        }
-      }]
-    });
-
-    const isDark    = document.documentElement.getAttribute('data-theme') !== 'light';
-    const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
-    const textColor = isDark ? '#888' : '#666';
-    Chart.defaults.color      = textColor;
-    Chart.defaults.font.family = 'DM Sans';
-    Chart.defaults.font.size   = 11;
-
-    const ticksY = { color: textColor, callback: v => v.toLocaleString('it-IT') + ' €' };
+    const ticksY = { color: textColor, callback: fmtAxis };
     const ticksX = { color: textColor };
 
     // ── Grafico andamento: se filtro mese → barre orizzontali entrate/uscite, altrimenti barre mensili ──
     if (f.mese) {
       // Vista mese: barra orizzontale entrate vs uscite
-      document.getElementById('chartMensileTitle').textContent = `Entrate / Uscite — ${MESI_COMPLETI[parseInt(f.mese)-1]}`;
+      document.getElementById('chartMensileTitle').textContent = `Entrate e uscite, ${MESI_COMPLETI[parseInt(f.mese)-1]}`;
       chartMensile = new Chart(document.getElementById('chartMensile'), {
         type: 'bar',
         data: {
           labels: ['Entrate', 'Uscite'],
           datasets: [{
             data: [totEnt, totUsc],
-            backgroundColor: ['rgba(46,204,113,0.75)', 'rgba(255,59,59,0.75)'],
-            borderRadius: 6, borderSkipped: false
+            backgroundColor: [T.ent, T.usc],
+            borderRadius: 4, borderSkipped: false, maxBarThickness: 22
           }]
         },
         options: {
@@ -1087,15 +1328,15 @@
       const usc12 = Array(12).fill(0);
       entrate.forEach(r => { const m = parseInt(r.mese); if (m >= 1 && m <= 12) ent12[m-1] += parseCosto(r.costo); });
       uscite.forEach(r  => { const m = parseInt(r.mese); if (m >= 1 && m <= 12) usc12[m-1] += parseCosto(r.costo); });
-      document.getElementById('chartMensileTitle').textContent = 'Entrate / Uscite mensili';
+      document.getElementById('chartMensileTitle').textContent = 'Entrate e uscite mensili';
       chartMensile = new Chart(document.getElementById('chartMensile'), {
         type: 'bar',
         data: { labels: MESI_LABEL, datasets: [
-          { label: 'Entrate', data: ent12, backgroundColor: 'rgba(46,204,113,0.7)', borderRadius: 6, borderSkipped: false },
-          { label: 'Uscite',  data: usc12, backgroundColor: 'rgba(255,59,59,0.7)',  borderRadius: 6, borderSkipped: false }
+          { label: 'Entrate', data: ent12, backgroundColor: T.ent, borderRadius: 4, borderSkipped: false, maxBarThickness: 22 },
+          { label: 'Uscite',  data: usc12, backgroundColor: T.usc,  borderRadius: 4, borderSkipped: false, maxBarThickness: 22 }
         ]},
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'top' } },
-          scales: { x: { grid: { color: gridColor }, ticks: ticksX }, y: { grid: { color: gridColor }, ticks: ticksY } } }
+          scales: { x: { grid: { display: false }, ticks: ticksX }, y: { grid: { color: gridColor }, ticks: ticksY } } }
       });
     }
 
@@ -1114,12 +1355,12 @@
         cumulo += d;
         return d >= 0 ? [base, base + d] : [base + d, base];
       });
-      const barColors = delta.map(d => d >= 0 ? 'rgba(46,204,113,0.85)' : 'rgba(255,59,59,0.85)');
+      const barColors = delta.map(d => d >= 0 ? T.ent : T.usc);
 
       // Barra totale finale
       const totale = delta.reduce((a,b) => a+b, 0);
       barData.push([0, totale]);
-      barColors.push('rgba(180,200,0,0.85)');
+      barColors.push(T.accent);
       const wfLabels = [...MESI_LABEL, 'Totale'];
 
       chartWaterfall = new Chart(document.getElementById('chartWaterfall'), {
@@ -1140,18 +1381,17 @@
             tooltip: {
               callbacks: {
                 label: ctx => {
-                  const [lo, hi] = ctx.raw;
-                  const val = hi - lo;
+                  const val = [...delta, totale][ctx.dataIndex];
                   return ' ' + (val >= 0 ? '+' : '') + fmtEur(val);
                 }
               }
             }
           },
           scales: {
-            x: { grid: { color: gridColor }, ticks: ticksX },
+            x: { grid: { display: false }, ticks: ticksX },
             y: {
               grid: { color: gridColor },
-              ticks: { color: textColor, callback: v => v.toLocaleString('it-IT') }
+              ticks: { color: textColor, callback: fmtAxis }
             }
           }
         }
@@ -1171,27 +1411,19 @@
       const allVals = catSet.flatMap(cat => matrix[cat]);
       const maxVal  = Math.max(...allVals, 1);
 
-      const isDarkHm = document.documentElement.getAttribute('data-theme') !== 'light';
-      const hmBg = isDarkHm ? '#1a1a1a' : '#ffffff';
-      const hmBorder = isDarkHm ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
-
       let html = `<table class="heatmap-table">
-        <thead><tr><th></th>${MESI_LABEL.map(m=>`<th>${m}</th>`).join('')}</tr></thead><tbody>`;
+        <thead><tr><th>Categoria</th>${MESI_LABEL.map(m=>`<th>${m}</th>`).join('')}</tr></thead><tbody>`;
       catSet.forEach(cat => {
-        html += `<tr><td class="hm-label">${cat}</td>`;
+        html += `<tr><td class="hm-label">${escHtml(cat)}</td>`;
         matrix[cat].forEach(val => {
-          if (val === 0) {
-            html += `<td style="background:${hmBorder};color:var(--text-hint);">—</td>`;
-          } else {
-            const intensity = val / maxVal;
-            const alpha = (0.12 + intensity * 0.75).toFixed(2);
-            html += `<td style="background:rgba(255,59,59,${alpha});color:${intensity>0.55?'#fff':'var(--text-primary)'};">${val.toLocaleString('it-IT',{minimumFractionDigits:0,maximumFractionDigits:0})}</td>`;
-          }
+          html += val === 0 ? '<td>–</td>'
+            : `<td style="${heatCell(T.usc, T.surface, val / maxVal)}">${val.toLocaleString('it-IT',{maximumFractionDigits:0,useGrouping:'always'})}</td>`;
         });
         html += '</tr>';
       });
       html += '</tbody></table>';
       document.getElementById('heatmapWrap').innerHTML = html;
+      enableSort(document.querySelector('#heatmapWrap table'));
     }
 
     // ── Grafico confronto periodo precedente (linee cumulate) ──
@@ -1225,7 +1457,7 @@
       labelsCfr = Array.from({length: giorniMese}, (_,i) => i+1);
       const pm = MESI_COMPLETI[prevMese-1].slice(0,3);
       const py = prevAnno !== f.anno ? ` ${prevAnno}` : '';
-      titleCfr  = `Confronto uscite — ${MESI_COMPLETI[meseNum-1]} vs ${pm}${py}`;
+      titleCfr  = `Uscite di ${MESI_COMPLETI[meseNum-1].toLowerCase()} e ${pm}${py}`;
 
     } else {
       // Confronto con anno precedente — cumulo mensile
@@ -1239,20 +1471,20 @@
       dataCurr  = usc12Curr.map(v => { cumC += v; return cumC; });
       dataPrev  = usc12Prev.map(v => { cumP += v; return cumP; });
       labelsCfr = MESI_LABEL;
-      titleCfr  = `Confronto uscite — ${f.anno} vs ${prevAnno}`;
+      titleCfr  = `Uscite cumulate, ${f.anno} e ${prevAnno}`;
     }
 
     document.getElementById('chartConfrontoTitle').textContent = titleCfr;
     chartConfronto = new Chart(document.getElementById('chartConfronto'), {
       type: 'line',
       data: { labels: labelsCfr, datasets: [
-        { label: 'Corrente', data: dataCurr, borderColor: '#ff3b3b', backgroundColor: 'rgba(255,59,59,0.08)', borderWidth: 2, pointRadius: 2, fill: true, tension: 0.3 },
-        { label: 'Precedente', data: dataPrev, borderColor: 'rgba(255,59,59,0.35)', backgroundColor: 'transparent', borderWidth: 1.5, pointRadius: 1, borderDash: [4,3], tension: 0.3 }
+        { label: 'Corrente', data: dataCurr, borderColor: T.usc, backgroundColor: alpha(T.usc,0.08), borderWidth: 2, pointRadius: 2, fill: true, tension: 0.3 },
+        { label: 'Precedente', data: dataPrev, borderColor: T.soft, backgroundColor: 'transparent', borderWidth: 1.5, pointRadius: 1, borderDash: [4,3], tension: 0.3 }
       ]},
       options: { responsive: true, maintainAspectRatio: false,
         plugins: { legend: { position: 'top', labels: { boxWidth: 12, padding: 16 } },
           tooltip: { callbacks: { label: ctx => ' ' + fmtEur(ctx.parsed.y) } } },
-        scales: { x: { grid: { color: gridColor }, ticks: ticksX }, y: { grid: { color: gridColor }, ticks: ticksY } } }
+        scales: { x: { grid: { display: false }, ticks: ticksX }, y: { grid: { color: gridColor }, ticks: ticksY } } }
     });
 
     // ── Tabella riepilogo mensile ──
@@ -1271,12 +1503,12 @@
         const e = ent12[i], u = usc12[i], s = e - u;
         const delta = (prevUsc !== null && prevUsc > 0) ? ((u - prevUsc) / prevUsc * 100) : null;
         const deltaStr = delta === null ? '<span class="neu">—</span>'
-          : `<span class="${delta > 0 ? 'neg' : delta < 0 ? 'pos' : 'neu'}">${delta > 0 ? '+' : ''}${delta.toFixed(1)}%</span>`;
-        const rowClass = (e===0 && u===0) ? ' style="opacity:0.35"' : '';
+          : `<span class="${delta > 0 ? 'neg' : delta < 0 ? 'pos' : 'neu'}">${delta > 0 ? '+' : ''}${fmtPct(delta)}</span>`;
+        const rowClass = (e===0 && u===0) ? ' class="row-dim"' : '';
         html += `<tr${rowClass}>
           <td>${nome}</td>
-          <td class="pos">${fmtEur(e)}</td>
-          <td class="neg">${fmtEur(u)}</td>
+          <td>${fmtEur(e)}</td>
+          <td>${fmtEur(u)}</td>
           <td class="${s>=0?'pos':'neg'}">${fmtEur(s)}</td>
           <td>${deltaStr}</td>
         </tr>`;
@@ -1287,12 +1519,13 @@
       const totE = ent12.reduce((a,b)=>a+b,0), totU = usc12.reduce((a,b)=>a+b,0);
       html += `</tbody><tfoot><tr class="tot-row">
         <td>Totale</td>
-        <td class="pos">${fmtEur(totE)}</td>
-        <td class="neg">${fmtEur(totU)}</td>
+        <td>${fmtEur(totE)}</td>
+        <td>${fmtEur(totU)}</td>
         <td class="${totE-totU>=0?'pos':'neg'}">${fmtEur(totE-totU)}</td>
         <td></td>
       </tr></tfoot>`;
       document.getElementById('tabellaRiepilogoMensile').innerHTML = html;
+      enableSort(document.getElementById('tabellaRiepilogoMensile'));
     }
 
     // ── Alert anomalie (mesi con uscite > media + 1.5σ) ──
@@ -1308,20 +1541,14 @@
         const anomalie = usc12.map((v,i)=>({mese:MESI_COMPLETI[i],val:v,i})).filter(x=>x.val>soglia);
         const wrap = document.getElementById('anomalieWrap');
         if (anomalie.length > 0) {
-          wrap.style.display = 'block';
+          wrap.hidden = false;
           document.getElementById('anomalieList').innerHTML = anomalie.map(a =>
-            `<div class="anomalia-card">
-              <div class="anomalia-dot"></div>
-              <div class="anomalia-text">
-                <strong>${a.mese}</strong> — uscite di <strong>${fmtEur(a.val)}</strong>,
-                il <strong>${((a.val/media-1)*100).toFixed(0)}% sopra</strong> la media mensile (${fmtEur(media)}).
-              </div>
-            </div>`).join('');
+            `<p><strong>${a.mese}</strong>: uscite di <strong>${fmtEur(a.val)}</strong>, il ${((a.val/media-1)*100).toFixed(0)}% sopra la media mensile (${fmtEur(media)}).</p>`).join('');
         } else {
-          wrap.style.display = 'none';
+          wrap.hidden = true;
         }
       } else {
-        document.getElementById('anomalieWrap').style.display = 'none';
+        document.getElementById('anomalieWrap').hidden = true;
       }
     }
   }
@@ -1350,48 +1577,14 @@
     document.getElementById(id).addEventListener('change', renderDashGenerale);
   });
 
-  function buildDonut(canvasId, dataMap, colors, isDark) {
-    const top5 = Object.entries(dataMap).sort((a,b)=>b[1]-a[1]).slice(0,5);
-    if (!top5.length) return null;
-    return new Chart(document.getElementById(canvasId), {
-      type: 'doughnut',
-      data: {
-        labels: top5.map(c=>c[0]),
-        datasets: [{ data: top5.map(c=>c[1]), backgroundColor: colors, borderWidth: 0, hoverOffset: 8 }]
-      },
-      options: {
-        responsive: true, maintainAspectRatio: false, cutout: '58%',
-        plugins: {
-          legend: { display: false },
-          tooltip: { callbacks: { label: ctx => ' ' + fmtEur(ctx.parsed) } }
-        },
-        layout: { padding: 30 }
-      },
-      plugins: [{
-        id: 'outerLabels_' + canvasId,
-        afterDraw(chart) {
-          const { ctx, chartArea: { width, height, left, top } } = chart;
-          const cx = left + width/2, cy = top + height/2;
-          const meta = chart.getDatasetMeta(0);
-          ctx.save();
-          meta.data.forEach((arc, i) => {
-            const angle = (arc.startAngle + arc.endAngle) / 2;
-            const r = arc.outerRadius + 18;
-            const x = cx + Math.cos(angle)*r, y = cy + Math.sin(angle)*r;
-            const total = chart.data.datasets[0].data.reduce((a,b)=>a+b,0);
-            const pct   = total > 0 ? (chart.data.datasets[0].data[i]/total*100).toFixed(0)+'%' : '';
-            ctx.textAlign = x < cx ? 'right' : 'left';
-            ctx.fillStyle = colors[i];
-            ctx.font = 'bold 11px DM Sans, sans-serif';
-            ctx.fillText(chart.data.labels[i], x, y-6);
-            ctx.fillStyle = isDark ? '#888' : '#666';
-            ctx.font = '10px DM Sans, sans-serif';
-            ctx.fillText(pct, x, y+7);
-          });
-          ctx.restore();
-        }
-      }]
-    });
+  // Prime 5 categorie + "Altre", così le percentuali sono sul totale vero
+  function buildDonut(canvasId, dataMap, color, T) {
+    const voci = Object.entries(dataMap).sort((a,b) => b[1]-a[1]);
+    if (!voci.length) return null;
+    const top = voci.slice(0, 5), altre = voci.slice(5).reduce((s, v) => s + v[1], 0);
+    const colors = ramp(color, T.surface, top.length);
+    if (altre > 0) { top.push(['Altre', altre]); colors.push(T.rest); }
+    return donutChart(canvasId, top.map(v => v[0]), top.map(v => v[1]), colors, T);
   }
 
   function renderDashGenerale() {
@@ -1421,11 +1614,11 @@
     const totale = totEnt + totUsc;
     document.getElementById('gKpiEntrateBar').style.width = totale > 0 ? (totEnt/totale*100).toFixed(1)+'%' : '0%';
     document.getElementById('gKpiUsciteBar').style.width  = totale > 0 ? (totUsc/totale*100).toFixed(1)+'%' : '0%';
-    const risparmio = totEnt > 0 ? (saldo/totEnt*100).toFixed(1) : 0;
+    const risparmio = totEnt > 0 ? saldo/totEnt*100 : 0;
     const gRisp = document.getElementById('gKpiRisparmio');
-    gRisp.textContent = risparmio + '%';
-    gRisp.className   = 'kpi-value ' + (risparmio >= 0 ? 'kpi-blue' : 'kpi-red');
-    document.getElementById('gKpiSaldoPct').textContent = totEnt > 0 ? (saldo/totEnt*100).toFixed(1)+'%' : '—';
+    gRisp.textContent = fmtPct(risparmio);
+    gRisp.className   = 'kpi-value ' + (risparmio >= 0 ? '' : 'kpi-red');
+    document.getElementById('gKpiSaldoPct').textContent = totEnt > 0 ? `${fmtPct(saldo/totEnt*100)} delle entrate` : '';
     const mesiUnici = new Set(uscite.map(r => r.anno+'-'+r.mese).filter(Boolean));
     const mediaM = mesiUnici.size ? totUsc/mesiUnici.size : 0;
     document.getElementById('gKpiMediaMensile').textContent = fmtEur(mediaM);
@@ -1437,25 +1630,22 @@
     const top10 = Object.entries(top10map).sort((a,b)=>b[1]-a[1]).slice(0,10);
     const top10max = top10[0]?.[1] || 1;
     document.getElementById('gTop10List').innerHTML = top10.length
-      ? top10.map(([nome,val]) => `<div class="topn-row"><span class="topn-name">${escHtml(nome)}</span><div class="topn-bar-wrap"><div class="topn-bar" style="width:${(val/top10max*100).toFixed(1)}%"></div></div><span class="topn-amount">${fmtEur(val)}</span></div>`).join('')
-      : '<p style="color:var(--text-hint);font-size:13px;padding:8px 0;">Nessun dato</p>';
+      ? top10.map(([nome,val]) => `<div class="topn-row"><span class="topn-name" title="${escHtml(nome)}">${escHtml(nome)}</span><span class="topn-amount">${fmtEur(val)}</span><div class="topn-bar-wrap"><div class="topn-bar" style="width:${(val/top10max*100).toFixed(1)}%"></div></div></div>`).join('')
+      : '<p class="empty-line">Nessuna uscita nel periodo.</p>';
 
-    const isDark    = document.documentElement.getAttribute('data-theme') !== 'light';
-    const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
-    const textColor = isDark ? '#888' : '#666';
-    Chart.defaults.color = textColor; Chart.defaults.font.family = 'DM Sans'; Chart.defaults.font.size = 11;
-    const ticksY = { color: textColor, callback: v => v.toLocaleString('it-IT')+' €' };
+    const T = chartTheme(), gridColor = T.grid, textColor = T.soft;
+    const ticksY = { color: textColor, callback: fmtAxis };
     const ticksX = { color: textColor };
 
     // Donut uscite
     const catUscMap = {};
     uscite.forEach(r => { catUscMap[r.categoria] = (catUscMap[r.categoria]||0)+parseCosto(r.costo); });
-    gChartDonutUsc = buildDonut('gChartDonutUsc', catUscMap, ['#ff3b3b','#ff6b6b','#ff9a9a','#ffbebe','#ffdada'], isDark);
+    gChartDonutUsc = buildDonut('gChartDonutUsc', catUscMap, T.usc, T);
 
     // Donut entrate
     const catEntMap = {};
     entrate.forEach(r => { catEntMap[r.categoria] = (catEntMap[r.categoria]||0)+parseCosto(r.costo); });
-    gChartDonutEnt = buildDonut('gChartDonutEnt', catEntMap, ['#2ecc71','#5dd68a','#8ee0a3','#bfebbc','#d8f5d5'], isDark);
+    gChartDonutEnt = buildDonut('gChartDonutEnt', catEntMap, T.ent, T);
 
     // Anni filtrati
     const anni = [...new Set(filtered.map(r=>r.anno).filter(Boolean))].sort();
@@ -1467,13 +1657,13 @@
     gChartArea = new Chart(document.getElementById('gChartArea'), {
       type: 'line',
       data: { labels: anni, datasets: [
-        { label: 'Entrate', data: entPerAnno,   borderColor: '#2ecc71', backgroundColor: 'rgba(46,204,113,0.12)', borderWidth: 2, fill: true,  tension: 0.35, pointRadius: 4 },
-        { label: 'Uscite',  data: uscPerAnno,   borderColor: '#ff3b3b', backgroundColor: 'rgba(255,59,59,0.10)',  borderWidth: 2, fill: true,  tension: 0.35, pointRadius: 4 },
-        { label: 'Saldo',   data: saldoPerAnno, borderColor: '#5b9bff', backgroundColor: 'transparent', borderWidth: 1.5, borderDash: [5,4], fill: false, tension: 0.35, pointRadius: 3 }
+        { label: 'Entrate', data: entPerAnno,   borderColor: T.ent, backgroundColor: alpha(T.ent,0.12), borderWidth: 2, fill: true,  tension: 0.35, pointRadius: 4 },
+        { label: 'Uscite',  data: uscPerAnno,   borderColor: T.usc, backgroundColor: alpha(T.usc,0.10),  borderWidth: 2, fill: true,  tension: 0.35, pointRadius: 4 },
+        { label: 'Saldo',   data: saldoPerAnno, borderColor: T.accent, backgroundColor: 'transparent', borderWidth: 1.5, borderDash: [5,4], fill: false, tension: 0.35, pointRadius: 3 }
       ]},
       options: { responsive: true, maintainAspectRatio: false,
         plugins: { legend: { position: 'top', labels: { boxWidth: 10, padding: 14 } }, tooltip: { callbacks: { label: ctx => ' '+ctx.dataset.label+': '+fmtEur(ctx.parsed.y) } } },
-        scales: { x: { grid: { color: gridColor }, ticks: ticksX }, y: { grid: { color: gridColor }, ticks: ticksY } } }
+        scales: { x: { grid: { display: false }, ticks: ticksX }, y: { grid: { color: gridColor }, ticks: ticksY } } }
     });
 
     // Waterfall trimestrale
@@ -1484,7 +1674,7 @@
         const eQ = entrate.filter(r=>r.anno===anno&&mesiQ.includes(parseInt(r.mese))).reduce((s,r)=>s+parseCosto(r.costo),0);
         const uQ = uscite.filter(r=>r.anno===anno&&mesiQ.includes(parseInt(r.mese))).reduce((s,r)=>s+parseCosto(r.costo),0);
         const delta = eQ - uQ;
-        if (eQ > 0 || uQ > 0) { trimestri.push(`Q${q} ${anno}`); wfData.push(delta); wfColors.push(delta >= 0 ? 'rgba(46,204,113,0.8)' : 'rgba(255,59,59,0.8)'); }
+        if (eQ > 0 || uQ > 0) { trimestri.push(`Q${q} ${anno}`); wfData.push(delta); wfColors.push(delta >= 0 ? T.ent : T.usc); }
       });
     });
     let cum = 0;
@@ -1493,7 +1683,7 @@
     const wfTotale = wfData.reduce((a,b)=>a+b,0);
     trimestri.push('Totale');
     wfFloat.push([0, wfTotale]);
-    wfColors.push('rgba(180,200,0,0.85)');
+    wfColors.push(T.accent);
 
     gChartWaterfall = new Chart(document.getElementById('gChartWaterfall'), {
       type: 'bar',
@@ -1501,7 +1691,7 @@
       options: { responsive: true, maintainAspectRatio: false,
         plugins: {
           legend: { display: false },
-          tooltip: { callbacks: { label: ctx => { const [lo,hi]=ctx.raw; const v=hi-lo; return ' '+(v>=0?'+':'')+fmtEur(v); } } }
+          tooltip: { callbacks: { label: ctx => { const v=[...wfData, wfTotale][ctx.dataIndex]; return ' '+(v>=0?'+':'')+fmtEur(v); } } }
         },
         scales: { x: { grid: { color: gridColor }, ticks: { color: textColor, maxRotation: 45 } }, y: { grid: { color: gridColor }, ticks: ticksY } } }
     });
@@ -1513,19 +1703,19 @@
     uscite.forEach(r => { if (matrix[r.categoria]) matrix[r.categoria][r.anno] = (matrix[r.categoria][r.anno]||0)+parseCosto(r.costo); });
     const allVals  = catSet.flatMap(cat => anni.map(a => matrix[cat][a]));
     const maxVal   = Math.max(...allVals, 1);
-    const hmBorder = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
-    let html = `<table class="heatmap-table"><thead><tr><th></th>${anni.map(a=>`<th>${a}</th>`).join('')}</tr></thead><tbody>`;
+    let html = `<table class="heatmap-table"><thead><tr><th>Categoria</th>${anni.map(a=>`<th>${a}</th>`).join('')}</tr></thead><tbody>`;
     catSet.forEach(cat => {
-      html += `<tr><td class="hm-label">${cat}</td>`;
+      html += `<tr><td class="hm-label">${escHtml(cat)}</td>`;
       anni.forEach(a => {
         const val = matrix[cat][a] || 0;
-        if (val===0) { html += `<td style="background:${hmBorder};color:var(--text-hint);">—</td>`; }
-        else { const i=val/maxVal; const al=(0.12+i*0.75).toFixed(2); html += `<td style="background:rgba(255,59,59,${al});color:${i>0.55?'#fff':'var(--text-primary)'};">${val.toLocaleString('it-IT',{maximumFractionDigits:0})}</td>`; }
+        html += val === 0 ? '<td>–</td>'
+          : `<td style="${heatCell(T.usc, T.surface, val / maxVal)}">${val.toLocaleString('it-IT',{maximumFractionDigits:0,useGrouping:'always'})}</td>`;
       });
       html += '</tr>';
     });
     html += '</tbody></table>';
     document.getElementById('gHeatmapWrap').innerHTML = html;
+    enableSort(document.querySelector('#gHeatmapWrap table'));
 
     // ── Tabella riepilogo per anno ──
     {
@@ -1539,18 +1729,18 @@
         const eA = entrate.filter(r=>r.anno===anno).reduce((s,r)=>s+parseCosto(r.costo),0);
         const uA = uscite.filter(r=>r.anno===anno).reduce((s,r)=>s+parseCosto(r.costo),0);
         const sA = eA - uA;
-        const rA = eA > 0 ? (sA/eA*100).toFixed(1) : '—';
+        const rA = eA > 0 ? sA/eA*100 : null;
         const mesiA = new Set(uscite.filter(r=>r.anno===anno).map(r=>r.mese).filter(Boolean));
         const medA  = mesiA.size ? uA/mesiA.size : 0;
         const delta = (prevUscAnno !== null && prevUscAnno > 0) ? ((uA-prevUscAnno)/prevUscAnno*100) : null;
         const deltaStr = delta===null ? '<span class="neu">—</span>'
-          : `<span class="${delta>0?'neg':delta<0?'pos':'neu'}">${delta>0?'+':''}${delta.toFixed(1)}%</span>`;
+          : `<span class="${delta>0?'neg':delta<0?'pos':'neu'}">${delta>0?'+':''}${fmtPct(delta)}</span>`;
         thtml += `<tr>
           <td>${anno}</td>
-          <td class="pos">${fmtEur(eA)}</td>
-          <td class="neg">${fmtEur(uA)}</td>
+          <td>${fmtEur(eA)}</td>
+          <td>${fmtEur(uA)}</td>
           <td class="${sA>=0?'pos':'neg'}">${fmtEur(sA)}</td>
-          <td class="${parseFloat(rA)>=0?'pos':'neg'}">${rA !== '—' ? rA+'%' : '—'}</td>
+          <td class="${rA === null ? 'zero' : rA >= 0 ? '' : 'neg'}">${rA === null ? '—' : fmtPct(rA)}</td>
           <td>${fmtEur(medA)}</td>
           <td>${deltaStr}</td>
         </tr>`;
@@ -1562,21 +1752,22 @@
       const totS2 = totE2 - totU2;
       thtml += `</tbody><tfoot><tr class="tot-row">
         <td>Totale</td>
-        <td class="pos">${fmtEur(totE2)}</td>
-        <td class="neg">${fmtEur(totU2)}</td>
+        <td>${fmtEur(totE2)}</td>
+        <td>${fmtEur(totU2)}</td>
         <td class="${totS2>=0?'pos':'neg'}">${fmtEur(totS2)}</td>
         <td></td><td></td><td></td>
       </tr></tfoot>`;
       document.getElementById('tabellaRiepilogoAnno').innerHTML = thtml;
+      enableSort(document.getElementById('tabellaRiepilogoAnno'));
     }
   }
 
   // ─── Sezione Tabelle ──────────────────────────────────────────
 
   // Tab switching (Uscite / Entrate)
-  document.querySelectorAll('.tab-btn').forEach(btn => {
+  document.querySelectorAll('.tab-btn[data-tab]').forEach(btn => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-btn[data-tab]').forEach(b => b.classList.remove('active'));
       document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
       btn.classList.add('active');
       document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
@@ -1614,17 +1805,17 @@
     cats.forEach(c => {
       const tot = table[c].reduce((a,b)=>a+b,0);
       if (tot === 0) return;
-      h += `<tr><td>${c}</td>`;
+      h += `<tr><td>${escHtml(c)}</td>`;
       table[c].forEach(v => {
         h += v===0 ? `<td class="zero">—</td>` : `<td>${fmtEur(v)}</td>`;
       });
-      h += `<td class="col-tot ${isEnt?'pos':isSaldo?(tot>=0?'pos':'neg'):'neg'}">${fmtEur(tot)}</td></tr>`;
+      h += `<td class="col-tot ${isSaldo?(tot>=0?'pos':'neg'):''}">${fmtEur(tot)}</td></tr>`;
     });
 
     const totTot = totRow.reduce((a,b)=>a+b,0);
     h += `</tbody><tfoot><tr class="tot-row"><td>Totale</td>`;
-    totRow.forEach(v => { h += `<td class="${isEnt?'pos':isSaldo?(v>=0?'pos':'neg'):'neg'}">${fmtEur(v)}</td>`; });
-    h += `<td class="col-tot ${isEnt?'pos':isSaldo?(totTot>=0?'pos':'neg'):'neg'}">${fmtEur(totTot)}</td></tr></tfoot>`;
+    totRow.forEach(v => { h += `<td class="${isSaldo?(v>=0?'pos':'neg'):''}">${fmtEur(v)}</td>`; });
+    h += `<td class="col-tot ${isSaldo?(totTot>=0?'pos':'neg'):''}">${fmtEur(totTot)}</td></tr></tfoot>`;
     return h;
   }
 
@@ -1648,12 +1839,12 @@
     cats.forEach(c => {
       const tot = anni.reduce((s,a) => s+(table[c][a]||0), 0);
       if (tot === 0) return;
-      h += `<tr><td>${c}</td>`;
+      h += `<tr><td>${escHtml(c)}</td>`;
       anni.forEach(a => {
         const v = table[c][a]||0;
         h += v===0 ? `<td class="zero">—</td>` : `<td>${fmtEur(v)}</td>`;
       });
-      h += `<td class="col-tot ${isEnt?'pos':isSaldo?(tot>=0?'pos':'neg'):'neg'}">${fmtEur(tot)}</td></tr>`;
+      h += `<td class="col-tot ${isSaldo?(tot>=0?'pos':'neg'):''}">${fmtEur(tot)}</td></tr>`;
     });
 
     // Riga totali
@@ -1661,8 +1852,8 @@
     anni.forEach(a => { totAnno[a] = cats.reduce((s,c)=>s+(table[c][a]||0),0); });
     const totTot = anni.reduce((s,a)=>s+totAnno[a],0);
     h += `</tbody><tfoot><tr class="tot-row"><td>Totale</td>`;
-    anni.forEach(a => { h += `<td class="${isEnt?'pos':isSaldo?(totAnno[a]>=0?'pos':'neg'):'neg'}">${fmtEur(totAnno[a])}</td>`; });
-    h += `<td class="col-tot ${isEnt?'pos':isSaldo?(totTot>=0?'pos':'neg'):'neg'}">${fmtEur(totTot)}</td></tr></tfoot>`;
+    anni.forEach(a => { h += `<td class="${isSaldo?(totAnno[a]>=0?'pos':'neg'):''}">${fmtEur(totAnno[a])}</td>`; });
+    h += `<td class="col-tot ${isSaldo?(totTot>=0?'pos':'neg'):''}">${fmtEur(totTot)}</td></tr></tfoot>`;
     return h;
   }
 
@@ -1674,7 +1865,7 @@
     rows.filter(r=>r.tipo==='Entrate').forEach(r => { const m=parseInt(r.mese); if(m>=1&&m<=12&&tableEnt[r.categoria]) tableEnt[r.categoria][m-1]+=parseCosto(r.costo); });
     rows.filter(r=>r.tipo==='Uscite').forEach(r  => { const m=parseInt(r.mese); if(m>=1&&m<=12&&tableUsc[r.categoria]) tableUsc[r.categoria][m-1]+=parseCosto(r.costo); });
 
-    let h = `<thead><tr><th>${annoSel} — Saldo</th>`;
+    let h = `<thead><tr><th>Saldo ${annoSel}</th>`;
     MESI_LABEL.forEach(m => { h += `<th>${m}</th>`; });
     h += `<th class="col-tot">Totale</th></tr></thead><tbody>`;
 
@@ -1682,7 +1873,7 @@
       const saldi = Array(12).fill(0).map((_,i) => (tableEnt[c][i]||0)-(tableUsc[c][i]||0));
       const tot = saldi.reduce((a,b)=>a+b,0);
       if (saldi.every(v=>v===0)) return;
-      h += `<tr><td>${c}</td>`;
+      h += `<tr><td>${escHtml(c)}</td>`;
       saldi.forEach(v => { h += v===0?`<td class="zero">—</td>`:`<td class="${v>=0?'pos':'neg'}">${fmtEur(v)}</td>`; });
       h += `<td class="col-tot ${tot>=0?'pos':'neg'}">${fmtEur(tot)}</td></tr>`;
     });
@@ -1703,7 +1894,7 @@
     rows.filter(r=>r.tipo==='Entrate').forEach(r => { if(tableEnt[r.categoria]) tableEnt[r.categoria][r.anno]=(tableEnt[r.categoria][r.anno]||0)+parseCosto(r.costo); });
     rows.filter(r=>r.tipo==='Uscite').forEach(r  => { if(tableUsc[r.categoria]) tableUsc[r.categoria][r.anno]=(tableUsc[r.categoria][r.anno]||0)+parseCosto(r.costo); });
 
-    let h = `<thead><tr><th>Categoria — Saldo</th>`;
+    let h = `<thead><tr><th>Saldo</th>`;
     anni.forEach(a => { h += `<th>${a}</th>`; });
     h += `<th class="col-tot">Totale</th></tr></thead><tbody>`;
 
@@ -1712,7 +1903,7 @@
       anni.forEach(a => { saldi[a] = (tableEnt[c][a]||0)-(tableUsc[c][a]||0); });
       const tot = anni.reduce((s,a)=>s+saldi[a],0);
       if (anni.every(a=>saldi[a]===0)) return;
-      h += `<tr><td>${c}</td>`;
+      h += `<tr><td>${escHtml(c)}</td>`;
       anni.forEach(a => { h += saldi[a]===0?`<td class="zero">—</td>`:`<td class="${saldi[a]>=0?'pos':'neg'}">${fmtEur(saldi[a])}</td>`; });
       h += `<td class="col-tot ${tot>=0?'pos':'neg'}">${fmtEur(tot)}</td></tr>`;
     });
@@ -1733,7 +1924,7 @@
     const modo    = document.getElementById('tabModoSelect').value;
     const annoSel = document.getElementById('tabAnnoSelect').value;
 
-    document.getElementById('tabAnnoWrap').style.display = modo==='anno' ? 'flex' : 'none';
+    document.getElementById('tabAnnoWrap').style.display = modo==='anno' ? '' : 'none';
 
     const filtered = allRows.filter(r => {
       if (modo==='anno' && r.anno !== annoSel) return false;
@@ -1747,6 +1938,7 @@
       document.getElementById('pivotUscite').innerHTML  = buildPivotTutti(filtered, 'Uscite');
       document.getElementById('pivotEntrate').innerHTML = buildPivotTutti(filtered, 'Entrate');
     }
+    ['pivotUscite','pivotEntrate'].forEach(id => enableSort(document.getElementById(id)));
     applyPivotState();
   }
 
@@ -1757,8 +1949,9 @@
     ['pivotUscite','pivotEntrate'].forEach(id => {
       document.getElementById(id).classList.toggle('pv-collapsed', !pivotExpanded);
     });
-    document.getElementById('btnPivotToggle').textContent =
-      pivotExpanded ? 'Nascondi dettaglio ▴' : 'Mostra dettaglio ▾';
+    const btn = document.getElementById('btnPivotToggle');
+    btn.textContent = pivotExpanded ? 'Nascondi dettaglio' : 'Mostra dettaglio';
+    btn.setAttribute('aria-expanded', pivotExpanded);
   }
 
   document.getElementById('btnPivotToggle').addEventListener('click', () => {
@@ -1783,6 +1976,7 @@
     const modo    = document.getElementById('tabModoSelect').value;
     const annoSel = document.getElementById('tabAnnoSelect').value;
     const activeTab = document.querySelector('.tab-btn.active')?.dataset.tab || 'uscite';
+    if (!allRows.length) { noticeDialog('Niente da scaricare', 'Non ci sono ancora voci registrate.'); return; }
 
     const filtered = allRows.filter(r => {
       if (modo==='anno' && r.anno !== annoSel) return false;
@@ -1810,56 +2004,34 @@
     cats.forEach(c => { table[c].forEach((v,i) => { totRow[i]+=v; }); });
     csv.push(['Totale', ...totRow.map(v=>v.toFixed(2)), totRow.reduce((a,b)=>a+b,0).toFixed(2)].join(','));
 
-    const content = '\uFEFF' + csv.join('\n');
-    const encoded = 'data:text/csv;charset=utf-8,' + encodeURIComponent(content);
-    window.open(encoded, '_blank');
+    // I browser bloccano l'apertura di data: URL, quindi si scarica un vero file
+    csvDownload(`tabella-${activeTab}-${modo === 'anno' ? annoSel : 'tutti-gli-anni'}.csv`, csv);
   });
 
   ['tabModoSelect','tabAnnoSelect'].forEach(id => {
     document.getElementById(id).addEventListener('change', renderTabelle);
   });
 
-  // Al cambio sezione i dati sono già in memoria: solo render
-  function renderActiveSection(s) {
-    if (s === 'elenco')   loadSheetData();
-    if (s === 'annuale')  renderDashAnnuale();
-    if (s === 'generale') renderDashGenerale();
-    if (s === 'tabelle')  renderTabelle();
-    if (s === 'utenze')   renderUtenze();
-    if (s === 'mutuo')    { if (mAllRate.length) buildMutuo(mAllRate); }
-    if (s === 'cashflow')   renderCashflow();
-    if (s === 'patrimonio') renderPatrimonio();
-    if (s === 'calendario')  { renderCalendario(); }
-  }
-
   // ─── Sezione Utenze domestiche ────────────────────────────────
   const UTENZE = [
-    { cat: 'Spese condominiali', color: '#5b9bff', label: 'Condominio',
+    { cat: 'Spese condominiali', get color() { return cssVar('--cat-1'); }, label: 'Condominio',
       icon: `<svg viewBox="0 0 18 18" fill="none"><rect x="4" y="2.5" width="10" height="13" rx="1" stroke="currentColor" stroke-width="1.4"/><line x1="7" y1="6" x2="8.2" y2="6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><line x1="9.8" y1="6" x2="11" y2="6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><line x1="7" y1="9" x2="8.2" y2="9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><line x1="9.8" y1="9" x2="11" y2="9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M8 15.5v-2.5h2v2.5" stroke="currentColor" stroke-width="1.4"/></svg>` },
-    { cat: 'Riscaldamento',      color: '#ff6b35', label: 'Riscaldamento',
+    { cat: 'Riscaldamento',      get color() { return cssVar('--cat-2'); }, label: 'Riscaldamento',
       icon: `<svg viewBox="0 0 18 18" fill="none"><rect x="2.5" y="5" width="13" height="8" rx="1.5" stroke="currentColor" stroke-width="1.4"/><line x1="5.5" y1="5" x2="5.5" y2="13" stroke="currentColor" stroke-width="1.4"/><line x1="9" y1="5" x2="9" y2="13" stroke="currentColor" stroke-width="1.4"/><line x1="12.5" y1="5" x2="12.5" y2="13" stroke="currentColor" stroke-width="1.4"/><line x1="4" y1="15.5" x2="4" y2="13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><line x1="14" y1="15.5" x2="14" y2="13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>` },
-    { cat: 'Bolletta luce',      color: '#ffb400', label: 'Luce',
+    { cat: 'Bolletta luce',      get color() { return cssVar('--cat-3'); }, label: 'Luce',
       icon: `<svg viewBox="0 0 18 18" fill="none"><path d="M9 2a5 5 0 0 1 2.8 9.14c-.5.35-.8.9-.8 1.51V13H7v-.35c0-.61-.3-1.16-.8-1.51A5 5 0 0 1 9 2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><line x1="7.2" y1="15" x2="10.8" y2="15" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>` },
-    { cat: 'Bolletta gas',       color: '#2ecc71', label: 'Gas',
+    { cat: 'Bolletta gas',       get color() { return cssVar('--cat-4'); }, label: 'Gas',
       icon: `<svg viewBox="0 0 18 18" fill="none"><path d="M9 2s4.5 4 4.5 8a4.5 4.5 0 0 1-9 0C4.5 6 9 2 9 2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M9 8s2 1.8 2 3.4a2 2 0 0 1-4 0C7 9.8 9 8 9 8z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>` },
-    { cat: 'Telefonia',          color: '#a78bfa', label: 'Telefonia',
+    { cat: 'Telefonia',          get color() { return cssVar('--cat-5'); }, label: 'Telefonia',
       icon: `<svg viewBox="0 0 18 18" fill="none"><rect x="5.5" y="2" width="7" height="14" rx="1.5" stroke="currentColor" stroke-width="1.4"/><line x1="8" y1="13.5" x2="10" y2="13.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>` },
-    { cat: 'Bolletta rifiuti',   color: '#888',    label: 'Rifiuti', fillArea: 'rgba(200,200,200,0.22)',
+    { cat: 'Bolletta rifiuti',   get color() { return cssVar('--cat-6'); }, label: 'Rifiuti',
       icon: `<svg viewBox="0 0 18 18" fill="none"><path d="M3.5 5h11M7 5V3.5h4V5M5 5l.7 10h6.6L13 5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><line x1="7.5" y1="7.5" x2="7.8" y2="12.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><line x1="10.5" y1="7.5" x2="10.2" y2="12.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>` },
-    { cat: 'Bolletta wifi',      color: '#06b6d4', label: 'Wi-Fi',
+    { cat: 'Bolletta wifi',      get color() { return cssVar('--cat-7'); }, label: 'Wi-Fi',
       icon: `<svg viewBox="0 0 18 18" fill="none"><path d="M2.5 7a9.2 9.2 0 0 1 13 0" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M5 9.8a5.6 5.6 0 0 1 8 0" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M7.4 12.4a2.3 2.3 0 0 1 3.2 0" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="9" cy="14.6" r="1" fill="currentColor"/></svg>` },
   ];
 
   // Pill "Tutte": mostra tutte le utenze insieme nei grafici
-  const U_ALL = { cat: '__all__', label: 'Tutte', color: '#5b9bff' };
-
-  function uRgba(u, alpha) {
-    if (u.fillArea && alpha <= 0.3) return u.fillArea;
-    const hex = u.color.replace('#','');
-    const full = hex.length === 3 ? hex.split('').map(c=>c+c).join('') : hex;
-    const r = parseInt(full.slice(0,2),16), g = parseInt(full.slice(2,4),16), b = parseInt(full.slice(4,6),16);
-    return `rgba(${r},${g},${b},${alpha})`;
-  }
+  const U_ALL = { cat: '__all__', label: 'Tutte' };
 
   let uChartPeso = null, uChartArea = null, uChartStacked = null;
 
@@ -1906,11 +2078,8 @@
     const rows     = filterFn(anno);
     const rowsPrec = filterFn(annoPrec);
 
-    const isDark    = document.documentElement.getAttribute('data-theme') !== 'light';
-    const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
-    const textColor = isDark ? '#888' : '#666';
-    Chart.defaults.color = textColor; Chart.defaults.font.family = 'DM Sans'; Chart.defaults.font.size = 11;
-    const ticksY = { color: textColor, callback: v => v.toLocaleString('it-IT') + ' €' };
+    const T = chartTheme(), gridColor = T.grid, textColor = T.soft;
+    const ticksY = { color: textColor, callback: fmtAxis };
     const ticksX = { color: textColor };
 
     // Calcola totali per utenza
@@ -1933,64 +2102,19 @@
       const mesiAttivi = mensili[u.cat].filter(v=>v>0).length || 1;
       const media = tot / mesiAttivi;
       const delta = prec > 0 ? ((tot-prec)/prec*100) : null;
-      const deltaHtml = delta === null
-        ? `<span class="u-kpi-delta neu">— vs ${annoPrec}</span>`
-        : `<span class="u-kpi-delta ${delta<=0?'pos':'neg'}">${delta>0?'+':''}${delta.toFixed(1)}% vs ${annoPrec}</span>`;
+      const deltaHtml = delta === null ? ''
+        : `, <span class="${delta<=0?'pos':'neg'}">${delta>0?'+':''}${fmtPct(delta)}</span> sul ${annoPrec}`;
       kpiGrid.innerHTML += `
-        <div class="u-kpi-card" style="--accent-color:${u.color}">
-          <div class="u-kpi-head">
-            <span class="u-kpi-icon">${u.icon}</span>
-            <span class="u-kpi-label">${u.label}</span>
-          </div>
-          <span class="u-kpi-value">${fmtEur(tot)}</span>
-          <div class="u-kpi-foot">
-            <span class="u-kpi-sub">media ${fmtEur(media)}/mese</span>
-            ${deltaHtml}
-          </div>
+        <div class="kpi-card" style="--c:${u.color}">
+          <span class="kpi-label">${u.icon}${u.label}</span>
+          <span class="kpi-value">${fmtEur(tot)}</span>
+          <span class="kpi-sub">${tot ? `${fmtEur(media)} al mese${deltaHtml}` : 'nessuna spesa'}</span>
         </div>`;
     });
 
     // ── Grafico peso — donut ──
     const utenzeAttive = UTENZE.filter(u=>totali[u.cat]>0);
-    uChartPeso = new Chart(document.getElementById('uChartPeso'), {
-      type: 'doughnut',
-      data: {
-        labels: utenzeAttive.map(u=>u.label),
-        datasets: [{ data: utenzeAttive.map(u=>totali[u.cat]), backgroundColor: utenzeAttive.map(u=>u.color), borderWidth: 0, hoverOffset: 8 }]
-      },
-      options: {
-        responsive: true, maintainAspectRatio: false, cutout: '58%',
-        plugins: {
-          legend: { display: false },
-          tooltip: { callbacks: { label: ctx => ' ' + fmtEur(ctx.parsed) } }
-        },
-        layout: { padding: 30 }
-      },
-      plugins: [{
-        id: 'uDonutLabels',
-        afterDraw(chart) {
-          const { ctx, chartArea: { width, height, left, top } } = chart;
-          const cx = left + width/2, cy = top + height/2;
-          const meta = chart.getDatasetMeta(0);
-          ctx.save();
-          meta.data.forEach((arc, i) => {
-            const angle = (arc.startAngle + arc.endAngle) / 2;
-            const r = arc.outerRadius + 16;
-            const x = cx + Math.cos(angle)*r, y = cy + Math.sin(angle)*r;
-            const total = chart.data.datasets[0].data.reduce((a,b)=>a+b,0);
-            const pct   = total > 0 ? (chart.data.datasets[0].data[i]/total*100).toFixed(0)+'%' : '';
-            ctx.textAlign = x < cx ? 'right' : 'left';
-            ctx.fillStyle = utenzeAttive[i].color;
-            ctx.font = 'bold 11px DM Sans, sans-serif';
-            ctx.fillText(chart.data.labels[i], x, y-5);
-            ctx.fillStyle = isDark ? '#888' : '#666';
-            ctx.font = '10px DM Sans, sans-serif';
-            ctx.fillText(pct, x, y+7);
-          });
-          ctx.restore();
-        }
-      }]
-    });
+    uChartPeso = donutChart('uChartPeso', utenzeAttive.map(u => u.label), utenzeAttive.map(u => totali[u.cat]), utenzeAttive.map(u => u.color), T);
 
     // ── Pill + Grafico area aggregato per anno (una utenza alla volta) ──
     {
@@ -2001,20 +2125,9 @@
       }
 
       // Pill ("Tutte" + una per utenza)
-      const pillWrap = document.getElementById('uAreaPills');
-      pillWrap.innerHTML = '';
-      [U_ALL, ...utenzeDisp].forEach(u => {
-        const pill = document.createElement('div');
-        pill.className = 'u-pill' + (u.cat===window._uAreaActive?' active':'');
-        pill.textContent = u.label;
-        if (u.cat===window._uAreaActive) pill.style.background = u.color;
-        pill.addEventListener('click', () => {
-          window._uAreaActive = u.cat;
-          document.querySelectorAll('#uAreaPills .u-pill').forEach(p=>{ p.classList.remove('active'); p.style.background=''; });
-          pill.classList.add('active'); pill.style.background = u.color;
-          buildUAreaChart(anniTutti, u.cat===U_ALL.cat ? null : u, filteredRows, gridColor, textColor, ticksY, utenzeDisp);
-        });
-        pillWrap.appendChild(pill);
+      renderUtenzePills('uAreaPills', [U_ALL, ...utenzeDisp], window._uAreaActive, u => {
+        window._uAreaActive = u.cat;
+        buildUAreaChart(anniTutti, u === U_ALL ? null : u, filteredRows, gridColor, textColor, ticksY, utenzeDisp);
       });
 
       const selA = window._uAreaActive===U_ALL.cat ? null : utenzeDisp.find(u=>u.cat===window._uAreaActive);
@@ -2028,7 +2141,7 @@
       const totRow  = Array(12).fill(0);
 
       let th = `<thead><tr>
-        <th style="text-align:left">Utenza</th>
+        <th>Utenza</th>
         ${MESI_LABEL.map(m=>`<th>${m}</th>`).join('')}
         <th class="col-tot">Totale</th>
         <th class="col-tot">Media</th>
@@ -2041,19 +2154,13 @@
         mensili[u.cat].forEach((v,i) => { totRow[i]+=v; });
 
         th += `<tr>`;
-        th += `<td style="font-family:'DM Sans',sans-serif;font-size:12px;font-weight:600;color:var(--text-secondary);">${u.label}</td>`;
+        th += `<td>${u.label}</td>`;
         mensili[u.cat].forEach(v => {
-          if (v===0) {
-            th += `<td style="text-align:right;font-family:'Space Mono',monospace;font-size:11px;background:transparent;"></td>`;
-          } else {
-            const intensity = v/maxVal;
-            const alpha     = +(0.1 + intensity*0.7).toFixed(2);
-            const textCol   = intensity > 0.5 ? '#fff' : 'var(--text-primary)';
-            th += `<td style="text-align:right;font-family:'Space Mono',monospace;font-size:11px;background:${uRgba(u, alpha)};color:${textCol};">${v.toLocaleString('it-IT',{maximumFractionDigits:0})}</td>`;
-          }
+          th += v === 0 ? '<td></td>'
+            : `<td style="${heatCell(u.color, T.surface, v / maxVal * 0.8)}">${v.toLocaleString('it-IT',{maximumFractionDigits:0,useGrouping:'always'})}</td>`;
         });
-        th += `<td class="col-tot" style="font-weight:700;">${fmtEur(tot)}</td>`;
-        th += `<td class="col-tot" style="color:var(--text-secondary);">${fmtEur(tot/mAtt)}</td>`;
+        th += `<td class="col-tot">${fmtEur(tot)}</td>`;
+        th += `<td class="col-tot">${fmtEur(tot/mAtt)}</td>`;
         th += `</tr>`;
       });
 
@@ -2064,6 +2171,7 @@
       th += `</tr></tfoot>`;
 
       document.getElementById('uTabellaRiepilogo').innerHTML = th;
+      enableSort(document.getElementById('uTabellaRiepilogo'));
     }
 
     // ── Pill + barre mensili per categoria (tutti gli anni) ──
@@ -2074,25 +2182,31 @@
         window._uStackedActive = U_ALL.cat;
       }
 
-      const pillWrap2 = document.getElementById('uStackedPills');
-      pillWrap2.innerHTML = '';
-      [U_ALL, ...utenzeDisp].forEach(u => {
-        const pill = document.createElement('div');
-        pill.className = 'u-pill' + (u.cat===window._uStackedActive?' active':'');
-        pill.textContent = u.label;
-        if (u.cat===window._uStackedActive) pill.style.background = u.color;
-        pill.addEventListener('click', () => {
-          window._uStackedActive = u.cat;
-          document.querySelectorAll('#uStackedPills .u-pill').forEach(p=>{ p.classList.remove('active'); p.style.background=''; });
-          pill.classList.add('active'); pill.style.background = u.color;
-          buildUMonthlyChart(anniTutti, u.cat===U_ALL.cat ? null : u, filteredRows, gridColor, textColor, ticksY, utenzeDisp);
-        });
-        pillWrap2.appendChild(pill);
+      renderUtenzePills('uStackedPills', [U_ALL, ...utenzeDisp], window._uStackedActive, u => {
+        window._uStackedActive = u.cat;
+        buildUMonthlyChart(anniTutti, u === U_ALL ? null : u, filteredRows, gridColor, textColor, ticksY, utenzeDisp);
       });
 
       const selS = window._uStackedActive===U_ALL.cat ? null : utenzeDisp.find(u=>u.cat===window._uStackedActive);
       buildUMonthlyChart(anniTutti, selS, filteredRows, gridColor, textColor, ticksY, utenzeDisp);
     }
+  }
+
+  function renderUtenzePills(wrapId, voci, attiva, onPick) {
+    const wrap = document.getElementById(wrapId);
+    wrap.innerHTML = '';
+    voci.forEach(u => {
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = 'chip' + (u.cat === attiva ? ' active' : '');
+      pill.setAttribute('aria-pressed', u.cat === attiva);
+      pill.innerHTML = (u.color ? `<i style="--c:${u.color}"></i>` : '') + u.label;
+      pill.addEventListener('click', () => {
+        [...wrap.children].forEach(p => { p.classList.toggle('active', p === pill); p.setAttribute('aria-pressed', p === pill); });
+        onPick(u);
+      });
+      wrap.appendChild(pill);
+    });
   }
 
   function buildUAreaChart(anniTutti, u, filteredRows, gridColor, textColor, ticksY, utenzeDisp) {
@@ -2110,8 +2224,8 @@
                     .reduce((s,r)=>s+parseCosto(r.costo),0)
       ),
       borderColor: x.color,
-      backgroundColor: uRgba(x, 0.15),
-      borderWidth: 2.5, fill: true, tension: 0.35,
+      backgroundColor: u ? alpha(x.color, 0.12) : 'transparent',
+      borderWidth: 2, fill: !!u, tension: 0.3,
       pointRadius: u ? 5 : 3,
       pointBackgroundColor: x.color
     }));
@@ -2158,7 +2272,7 @@
       return {
         label: x.label,
         data,
-        backgroundColor: uRgba(x, 0.75),
+        backgroundColor: x.color,
         borderRadius: 3,
         borderSkipped: false,
       };
@@ -2200,8 +2314,8 @@
 
   window.mSetTab = function(tab) {
     mTabAttivo = tab;
-    document.querySelectorAll('#mTabTutte,#mTabPagate,#mTabResiduo').forEach(b => b.classList.remove('active'));
-    document.getElementById('mTab' + tab.charAt(0).toUpperCase() + tab.slice(1)).classList.add('active');
+    const attivo = { tutte: 'mTabTutte', pagate: 'mTabPagate', residue: 'mTabResiduo' }[tab];
+    document.querySelectorAll('#mTabTutte,#mTabPagate,#mTabResiduo').forEach(b => b.classList.toggle('active', b.id === attivo));
     renderMutuoTabella(mAllRate);
   };
 
@@ -2237,7 +2351,10 @@
   }
 
   function buildMutuo(rows) {
-    if (!rows.length) return;
+    if (!rows.length) {
+      if (dataLoaded) document.getElementById('mTabella').innerHTML = '<tbody><tr class="row-note"><td>Nessun piano ancora. Creane uno con "Configura mutuo" oppure importa un CSV.</td></tr></tbody>';
+      return;
+    }
 
     // Colonne: Nr, Data, Debito, Debito pagato, Percentuale, Rata, Interesse, Capitale, Pagata
     // Indici: 0    1     2       3               4            5     6           7         8
@@ -2285,88 +2402,26 @@
     document.getElementById('mKpiTotale').textContent  = fmtEur(debitoIniziale);
     document.getElementById('mKpiPagato').textContent  = fmtEur(debitoPagato);
     document.getElementById('mKpiResiduo').textContent = fmtEur(debitoResiduo);
-    document.getElementById('mKpiPerc').textContent    = percPagata.toFixed(1) + '%';
+    document.getElementById('mKpiPerc').textContent    = fmtPct(percPagata);
     document.getElementById('mKpiPercBar').style.width = percPagata.toFixed(1) + '%';
     document.getElementById('mKpiTempo').textContent   = tempoStr;
     document.getElementById('mKpiTempoSub').textContent = prossima ? `Prossima: ${prossimaData}` : 'Completato';
 
-    const isDark    = document.documentElement.getAttribute('data-theme') !== 'light';
-    const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
-    const textColor = isDark ? '#888' : '#666';
-    Chart.defaults.color = textColor; Chart.defaults.font.family = 'DM Sans'; Chart.defaults.font.size = 11;
+    const T = chartTheme(), gridColor = T.grid, textColor = T.soft;
 
     // ── Donut stato rimborso ──
     if (mChartDonut) mChartDonut.destroy();
     const oldD = document.getElementById('mChartDonut');
     if (oldD) { const nc = document.createElement('canvas'); nc.id='mChartDonut'; oldD.parentNode.replaceChild(nc,oldD); }
 
-    mChartDonut = new Chart(document.getElementById('mChartDonut'), {
-      type: 'doughnut',
-      data: {
-        labels: ['Pagato', 'Residuo'],
-        datasets: [{ data: [debitoPagato, debitoResiduo], backgroundColor: ['#2ecc71','#ff3b3b'], borderWidth: 0, hoverOffset: 6 }]
-      },
-      options: {
-        responsive: true, maintainAspectRatio: false, cutout: '62%',
-        plugins: {
-          legend: { position: 'bottom', labels: { boxWidth: 12, padding: 16 } },
-          tooltip: { callbacks: { label: ctx => ' ' + fmtEur(ctx.parsed) } }
-        }
-      },
-      plugins: [{
-        id: 'mutuoCenter',
-        afterDraw(chart) {
-          const { ctx, chartArea: { width, height, left, top } } = chart;
-          const cx = left+width/2, cy = top+height/2 - 16;
-          ctx.save();
-          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillStyle = '#2ecc71';
-          ctx.font = 'bold 22px DM Sans, sans-serif';
-          ctx.fillText(percPagata.toFixed(1)+'%', cx, cy);
-          ctx.fillStyle = isDark ? '#888' : '#666';
-          ctx.font = '12px DM Sans, sans-serif';
-          ctx.fillText('rimborsato', cx, cy+22);
-          ctx.restore();
-        }
-      }]
-    });
+    mChartDonut = donutChart('mChartDonut', ['Pagato', 'Residuo'], [debitoPagato, debitoResiduo], [T.accent, T.rest], T, [fmtPct(percPagata), 'rimborsato']);
 
     // ── Donut capitale vs interessi pagati ──
     if (mChartCapInt) mChartCapInt.destroy();
     const oldC = document.getElementById('mChartCapInt');
     if (oldC) { const nc = document.createElement('canvas'); nc.id='mChartCapInt'; oldC.parentNode.replaceChild(nc,oldC); }
 
-    mChartCapInt = new Chart(document.getElementById('mChartCapInt'), {
-      type: 'doughnut',
-      data: {
-        labels: ['Capitale', 'Interessi'],
-        datasets: [{ data: [totCapPagato, totIntPagati], backgroundColor: ['#5b9bff','#ffb400'], borderWidth: 0, hoverOffset: 6 }]
-      },
-      options: {
-        responsive: true, maintainAspectRatio: false, cutout: '60%',
-        plugins: {
-          legend: { position: 'bottom', labels: { boxWidth: 12, padding: 16 } },
-          tooltip: { callbacks: { label: ctx => ' ' + fmtEur(ctx.parsed) } }
-        }
-      },
-      plugins: [{
-        id: 'capIntCenter',
-        afterDraw(chart) {
-          const { ctx, chartArea: { width, height, left, top } } = chart;
-          const cx = left+width/2, cy = top+height/2 - 10;
-          const tot = totCapPagato + totIntPagati;
-          ctx.save();
-          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillStyle = isDark ? '#f0f0f0' : '#111';
-          ctx.font = 'bold 15px DM Sans, sans-serif';
-          ctx.fillText(fmtEur(tot), cx, cy);
-          ctx.fillStyle = isDark ? '#888' : '#666';
-          ctx.font = '11px DM Sans, sans-serif';
-          ctx.fillText('totale versato', cx, cy+18);
-          ctx.restore();
-        }
-      }]
-    });
+    mChartCapInt = donutChart('mChartCapInt', ['Capitale', 'Interessi'], [totCapPagato, totIntPagati], [T.accent, cssVar('--cat-3')], T, [fmtEur(totCapPagato + totIntPagati), 'totale versato']);
 
     // ── Tabella ──
     renderMutuoTabella(rows);
@@ -2388,8 +2443,8 @@
     else filtered = rows;
 
     let h = `<thead><tr>
-      <th style="text-align:left">Nr</th>
-      <th style="text-align:left">Data</th>
+      <th>Nr</th>
+      <th class="ta-l">Data</th>
       <th>Debito</th>
       <th>Debito pagato</th>
       <th>%</th>
@@ -2401,29 +2456,29 @@
     filtered.forEach(r => {
       const d = parseDataRata(r[1]);
       const pagata = d && d <= oggi;
-      const rowStyle = pagata ? '' : 'opacity:0.55';
-      h += `<tr style="${rowStyle}">
-        <td style="font-family:'DM Sans',sans-serif;font-size:12px;">${r[0]||''}</td>
-        <td style="font-family:'DM Sans',sans-serif;font-size:12px;">${formatDataMutuo(r[1])}</td>
+      h += `<tr${pagata ? '' : ' class="row-dim"'}>
+        <td>${escHtml(r[0]||'')}</td>
+        <td class="ta-l">${escHtml(formatDataMutuo(r[1]))}</td>
         <td>${r[2]?fmtEur(parseMutuoNum(r[2])):''}</td>
-        <td class="pos">${r[3]?fmtEur(parseMutuoNum(r[3])):''}</td>
-        <td>${r[4]?parseFloat(String(r[4]).replace(',','.')).toFixed(1)+'%':''}</td>
+        <td>${r[3]?fmtEur(parseMutuoNum(r[3])):''}</td>
+        <td>${r[4]?fmtPct(parseMutuoNum(r[4])):''}</td>
         <td>${r[5]?fmtEur(parseMutuoNum(r[5])):''}</td>
-        <td style="color:var(--accent-amber);">${r[6]?fmtEur(parseMutuoNum(r[6])):''}</td>
-        <td class="pos">${r[7]?fmtEur(parseMutuoNum(r[7])):''}</td>
+        <td>${r[6]?fmtEur(parseMutuoNum(r[6])):''}</td>
+        <td>${r[7]?fmtEur(parseMutuoNum(r[7])):''}</td>
       </tr>`;
       // Riga dettaglio (solo mobile, espansa al tap)
       h += `<tr class="m-detail"><td colspan="3">
         <div class="m-detail-row"><span class="m-detail-label">Rata nr</span><span class="m-detail-val">${r[0]||''}</span></div>
-        <div class="m-detail-row"><span class="m-detail-label">Debito pagato</span><span class="m-detail-val pos">${r[3]?fmtEur(parseMutuoNum(r[3])):'—'}</span></div>
-        <div class="m-detail-row"><span class="m-detail-label">% pagata</span><span class="m-detail-val">${r[4]?parseFloat(String(r[4]).replace(',','.')).toFixed(1)+'%':'—'}</span></div>
-        <div class="m-detail-row"><span class="m-detail-label">Interesse</span><span class="m-detail-val" style="color:var(--accent-amber);">${r[6]?fmtEur(parseMutuoNum(r[6])):'—'}</span></div>
-        <div class="m-detail-row"><span class="m-detail-label">Capitale</span><span class="m-detail-val pos">${r[7]?fmtEur(parseMutuoNum(r[7])):'—'}</span></div>
+        <div class="m-detail-row"><span class="m-detail-label">Debito pagato</span><span class="m-detail-val">${r[3]?fmtEur(parseMutuoNum(r[3])):'—'}</span></div>
+        <div class="m-detail-row"><span class="m-detail-label">% pagata</span><span class="m-detail-val">${r[4]?fmtPct(parseMutuoNum(r[4])):'—'}</span></div>
+        <div class="m-detail-row"><span class="m-detail-label">Interesse</span><span class="m-detail-val">${r[6]?fmtEur(parseMutuoNum(r[6])):'—'}</span></div>
+        <div class="m-detail-row"><span class="m-detail-label">Capitale</span><span class="m-detail-val">${r[7]?fmtEur(parseMutuoNum(r[7])):'—'}</span></div>
       </td></tr>`;
     });
 
     h += '</tbody>';
     document.getElementById('mTabella').innerHTML = h;
+    enableSort(document.getElementById('mTabella'));
   }
 
   // ─── Sezione Cashflow ─────────────────────────────────────────
@@ -2443,7 +2498,7 @@
     const anno = cfAnnoEl.value || anniDisp[0];
     if (!cfAnnoEl.value) cfAnnoEl.value = anno;
 
-    const fmtEur = v => v.toLocaleString('it-IT', { style:'currency', currency:'EUR', maximumFractionDigits:0 });
+    const fmtEur = v => v.toLocaleString('it-IT', { style:'currency', currency:'EUR', useGrouping:'always', maximumFractionDigits:0 });
     const MESI   = ['Gen','Feb','Mar','Apr','Mag','Giu','Lug','Ago','Set','Ott','Nov','Dic'];
 
     // Righe dell'anno selezionato (tutte, per calcolo corretto)
@@ -2508,12 +2563,7 @@
     projEl.textContent = fmtEur(proiezione);
     projEl.className   = 'kpi-value ' + (proiezione >= 0 ? 'kpi-green' : 'kpi-red');
 
-    const isDark    = document.documentElement.getAttribute('data-theme') !== 'light';
-    const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
-    const textColor = isDark ? '#888' : '#666';
-    Chart.defaults.color      = textColor;
-    Chart.defaults.font.family = 'DM Sans';
-    Chart.defaults.font.size  = 11;
+    const T = chartTheme(), gridColor = T.grid, textColor = T.soft;
 
     // ── Grafico area storico + previsione ──
     const dataEntStorico = entratePerMese.map((v,i) => i <= meseCorrente ? v : null);
@@ -2528,14 +2578,14 @@
     cfChartArea = new Chart(nA, {
       type: 'line',
       data: { labels: MESI, datasets: [
-        { label: 'Entrate',        data: dataEntStorico, borderColor:'#2ecc71', backgroundColor:'rgba(46,204,113,0.08)', borderWidth:2, pointRadius:3, fill:true, tension:0.3, spanGaps:false },
-        { label: 'Uscite',         data: dataUscStorico, borderColor:'#ff3b3b', backgroundColor:'rgba(255,59,59,0.08)',  borderWidth:2, pointRadius:3, fill:true, tension:0.3, spanGaps:false },
-        { label: 'Entrate (prev)', data: dataEntPrev,    borderColor:'#2ecc71', backgroundColor:'transparent', borderWidth:2, borderDash:[6,4], pointRadius:2, fill:false, tension:0.3, spanGaps:true },
-        { label: 'Uscite (prev)',  data: dataUscPrev,    borderColor:'#ff3b3b', backgroundColor:'transparent', borderWidth:2, borderDash:[6,4], pointRadius:2, fill:false, tension:0.3, spanGaps:true },
+        { label: 'Entrate',        data: dataEntStorico, borderColor:T.ent, backgroundColor:alpha(T.ent,0.08), borderWidth:2, pointRadius:3, fill:true, tension:0.3, spanGaps:false },
+        { label: 'Uscite',         data: dataUscStorico, borderColor:T.usc, backgroundColor:alpha(T.usc,0.08),  borderWidth:2, pointRadius:3, fill:true, tension:0.3, spanGaps:false },
+        { label: 'Entrate (prev)', data: dataEntPrev,    borderColor:T.ent, backgroundColor:'transparent', borderWidth:2, borderDash:[6,4], pointRadius:2, fill:false, tension:0.3, spanGaps:true },
+        { label: 'Uscite (prev)',  data: dataUscPrev,    borderColor:T.usc, backgroundColor:'transparent', borderWidth:2, borderDash:[6,4], pointRadius:2, fill:false, tension:0.3, spanGaps:true },
       ]},
       options: { responsive:true, maintainAspectRatio:false,
         plugins: { legend:{ position:'bottom', labels:{ boxWidth:12, padding:16 }}, tooltip:{ callbacks:{ label: ctx => ' ' + fmtEur(ctx.parsed.y||0) }}},
-        scales: { x:{ grid:{color:gridColor}}, y:{ grid:{color:gridColor}, ticks:{ callback: v => fmtEur(v) }}}
+        scales: { x:{ grid:{display:false}}, y:{ grid:{color:gridColor}, ticks:{ callback: fmtAxis }}}
       }
     });
 
@@ -2547,12 +2597,12 @@
     cfChartBarUsc = new Chart(nBU, {
       type:'bar',
       data:{ labels: top5Usc.map(([k])=>k), datasets:[
-        { label:'Totale anno', data: top5Usc.map(([,v])=>v), backgroundColor:'rgba(255,59,59,0.45)', borderRadius:6, borderSkipped:false },
-        { label:'Media/mese',  data: top5Usc.map(([,v])=>v/mesiConDati), backgroundColor:'rgba(255,59,59,0.8)', borderRadius:6, borderSkipped:false },
+        { label:'Totale anno', data: top5Usc.map(([,v])=>v), backgroundColor:mixHex(T.usc, T.surface, 0.4), borderRadius: 4, borderSkipped: false, maxBarThickness: 22 },
+        { label:'Media/mese',  data: top5Usc.map(([,v])=>v/mesiConDati), backgroundColor:T.usc, borderRadius: 4, borderSkipped: false, maxBarThickness: 22 },
       ]},
       options:{ responsive:true, maintainAspectRatio:false, indexAxis:'y',
         plugins:{ legend:{ position:'bottom', labels:{ boxWidth:10, padding:12 }}, tooltip:{ callbacks:{ label: ctx => ' ' + fmtEur(ctx.parsed.x) }}},
-        scales:{ x:{ grid:{color:gridColor}, ticks:{ callback: v => fmtEur(v) }}, y:{ grid:{color:gridColor} }}
+        scales:{ x:{ grid:{color:gridColor}, ticks:{ callback: fmtAxis }}, y:{ grid:{display:false} }}
       }
     });
 
@@ -2564,23 +2614,23 @@
     cfChartBarEnt = new Chart(nBE, {
       type:'bar',
       data:{ labels: top5Ent.map(([k])=>k), datasets:[
-        { label:'Totale anno', data: top5Ent.map(([,v])=>v), backgroundColor:'rgba(46,204,113,0.45)', borderRadius:6, borderSkipped:false },
-        { label:'Media/mese',  data: top5Ent.map(([,v])=>v/mesiConDati), backgroundColor:'rgba(46,204,113,0.8)', borderRadius:6, borderSkipped:false },
+        { label:'Totale anno', data: top5Ent.map(([,v])=>v), backgroundColor:mixHex(T.ent, T.surface, 0.4), borderRadius: 4, borderSkipped: false, maxBarThickness: 22 },
+        { label:'Media/mese',  data: top5Ent.map(([,v])=>v/mesiConDati), backgroundColor:T.ent, borderRadius: 4, borderSkipped: false, maxBarThickness: 22 },
       ]},
       options:{ responsive:true, maintainAspectRatio:false, indexAxis:'y',
         plugins:{ legend:{ position:'bottom', labels:{ boxWidth:10, padding:12 }}, tooltip:{ callbacks:{ label: ctx => ' ' + fmtEur(ctx.parsed.x) }}},
-        scales:{ x:{ grid:{color:gridColor}, ticks:{ callback: v => fmtEur(v) }}, y:{ grid:{color:gridColor} }}
+        scales:{ x:{ grid:{color:gridColor}, ticks:{ callback: fmtAxis }}, y:{ grid:{display:false} }}
       }
     });
 
     // ── Tabella cashflow classica ──
     let html = `<thead><tr>
-      <th style="text-align:left">Mese</th>
-      <th style="text-align:right">Entrate</th>
-      <th style="text-align:right">Uscite</th>
-      <th style="text-align:right">Saldo mese</th>
-      <th style="text-align:right">Saldo cumulato</th>
-      <th style="text-align:right">Nota</th>
+      <th>Mese</th>
+      <th>Entrate</th>
+      <th>Uscite</th>
+      <th>Saldo mese</th>
+      <th>Saldo cumulato</th>
+      <th>Nota</th>
     </tr></thead><tbody>`;
 
     let saldoCumulato = 0;
@@ -2591,19 +2641,18 @@
       const vuoto = !futuro && e === 0 && u === 0;
       const saldo = e - u;
       saldoCumulato += saldo;
-      const opacity = futuro ? 'opacity:0.5;font-style:italic;' : '';
       const nota = futuro
-        ? '<span style="font-size:11px;color:var(--accent-blue);">previsione</span>'
+        ? '<span class="badge">previsione</span>'
         : i === meseCorrente
-          ? '<span style="font-size:11px;color:var(--accent-amber);">in corso</span>'
+          ? '<span class="badge badge-amber">in corso</span>'
           : '';
-      html += `<tr style="${opacity}">
-        <td style="font-weight:600">${label}</td>
-        <td style="text-align:right;color:var(--accent-green);font-family:'Space Mono',monospace;font-size:12px">${vuoto?'—':fmtEur(e)}</td>
-        <td style="text-align:right;color:var(--accent-red);font-family:'Space Mono',monospace;font-size:12px">${vuoto?'—':fmtEur(u)}</td>
-        <td style="text-align:right;font-family:'Space Mono',monospace;font-size:12px" class="${vuoto?'':saldo>=0?'pos':'neg'}">${vuoto?'—':fmtEur(saldo)}</td>
-        <td style="text-align:right;font-family:'Space Mono',monospace;font-size:12px" class="${saldoCumulato>=0?'pos':'neg'}">${fmtEur(saldoCumulato)}</td>
-        <td style="text-align:right">${nota}</td>
+      html += `<tr${futuro ? ' class="row-dim"' : ''}>
+        <td>${label}</td>
+        <td>${vuoto?'—':fmtEur(e)}</td>
+        <td>${vuoto?'—':fmtEur(u)}</td>
+        <td class="${vuoto?'':saldo>=0?'pos':'neg'}">${vuoto?'—':fmtEur(saldo)}</td>
+        <td class="${saldoCumulato>=0?'pos':'neg'}">${fmtEur(saldoCumulato)}</td>
+        <td>${nota}</td>
       </tr>`;
     });
 
@@ -2613,19 +2662,20 @@
     const totPrevS = totPrevE - totPrevU;
     html += `<tr class="tot-row">
       <td>Anno completo</td>
-      <td style="text-align:right;color:var(--accent-green);font-family:'Space Mono',monospace;font-size:12px">${fmtEur(totPrevE)}</td>
-      <td style="text-align:right;color:var(--accent-red);font-family:'Space Mono',monospace;font-size:12px">${fmtEur(totPrevU)}</td>
-      <td style="text-align:right;font-family:'Space Mono',monospace;font-size:12px" class="${totPrevS>=0?'pos':'neg'}">${fmtEur(totPrevS)}</td>
-      <td style="text-align:right;font-family:'Space Mono',monospace;font-size:12px" class="${totPrevS>=0?'pos':'neg'}">${fmtEur(totPrevS)}</td>
+      <td>${fmtEur(totPrevE)}</td>
+      <td>${fmtEur(totPrevU)}</td>
+      <td class="${totPrevS>=0?'pos':'neg'}">${fmtEur(totPrevS)}</td>
+      <td class="${totPrevS>=0?'pos':'neg'}">${fmtEur(totPrevS)}</td>
       <td></td>
     </tr>`;
-    html += `<tr style="font-size:12px;color:var(--text-secondary)">
-      <td colspan="6" style="padding-top:8px">
+    html += `<tr class="row-note">
+      <td colspan="6">
         Top 5 uscite: ${fmtEur(sumTop5Usc)} totale, ${fmtEur(meanTop5Usc)} media/mese
       </td>
     </tr>`;
     html += '</tbody>';
     document.getElementById('cfTabella').innerHTML = html;
+    enableSort(document.getElementById('cfTabella'));
   }
 
   ['cfAnnoSelect'].forEach(id => {
@@ -2638,10 +2688,13 @@
 
   function renderPatrimonio() {
     const rows = patrimonioRows;
-    const fmtEur = v => v.toLocaleString('it-IT', { style:'currency', currency:'EUR', maximumFractionDigits:0 });
+    const fmtEur = v => v.toLocaleString('it-IT', { style:'currency', currency:'EUR', useGrouping:'always', maximumFractionDigits:0 });
 
     if (!rows.length) {
       ['patKpiAttivi','patKpiPassivi','patKpiNetto'].forEach(id => document.getElementById(id).textContent = '—');
+      if (patChartDonut) { patChartDonut.destroy(); patChartDonut = null; }
+      document.getElementById('patDonutLegend').innerHTML = '<p class="empty-line">Nessuna voce. Aggiungi attivi e passivi con "Modifica patrimonio".</p>';
+      ['patTabellaAttivi','patTabellaPassivi'].forEach(id => document.getElementById(id).innerHTML = '');
       return;
     }
 
@@ -2657,95 +2710,45 @@
     nettoEl.textContent = fmtEur(netto);
     nettoEl.className   = 'kpi-value ' + (netto >= 0 ? 'kpi-green' : 'kpi-red');
 
-    const isDark    = document.documentElement.getAttribute('data-theme') !== 'light';
-    const textColor = isDark ? '#888' : '#666';
-    Chart.defaults.color       = textColor;
-    Chart.defaults.font.family = 'DM Sans';
-    Chart.defaults.font.size   = 11;
+    const T = chartTheme(), gridColor = T.grid, textColor = T.soft;
 
-    const COLORS_ACT = ['#5b9bff','#2ecc71','#f39c12','#9b59b6','#1abc9c','#e67e22','#3498db','#27ae60'];
-    const COLORS_PAS = ['#ff3b3b','#e74c3c','#c0392b','#ff6b6b'];
-
-    const donutLabels = rows.map(r => r.asset);
-    const donutData   = rows.map(r => r.valore);
-    const donutColors = rows.map((r,i) => r.tipologia.toLowerCase().includes('attiv') ? COLORS_ACT[i % COLORS_ACT.length] : COLORS_PAS[i % COLORS_PAS.length]);
-    const totAll      = donutData.reduce((s,v) => s+v, 0);
+    // Attivi in gradazioni di verde, passivi di rosso, dal valore più grande
+    const perValore = (a, b) => b.valore - a.valore;
+    const voci   = [...attivi.sort(perValore), ...passivi.sort(perValore)];
+    const colori = [...ramp(T.ent, T.surface, attivi.length), ...ramp(T.usc, T.surface, passivi.length)];
+    const totAll = totAttivi + totPassivi || 1;
 
     if (patChartDonut) patChartDonut.destroy();
     const cD = document.getElementById('patChartDonut');
     const nD = document.createElement('canvas'); nD.id = 'patChartDonut';
     cD.parentNode.replaceChild(nD, cD);
 
-    patChartDonut = new Chart(nD, {
-      type: 'doughnut',
-      data: { labels: donutLabels, datasets: [{ data: donutData, backgroundColor: donutColors, borderWidth: 2, borderColor: isDark ? '#1a1a1a' : '#fff' }]},
-      options: {
-        responsive: true, maintainAspectRatio: false, cutout: '60%',
-        plugins: {
-          legend: { display: false },
-          tooltip: { callbacks: { label: ctx => ' ' + fmtEur(ctx.parsed) + '  (' + (ctx.parsed/totAll*100).toFixed(1) + '%)' }}
-        }
-      },
-      plugins: [{
-        id: 'donutPct',
-        afterDraw(chart) {
-          const { ctx, data } = chart;
-          const tot = data.datasets[0].data.reduce((s,v) => s+v, 0);
-          chart.getDatasetMeta(0).data.forEach((arc, i) => {
-            const val = data.datasets[0].data[i];
-            const pct = (val/tot*100).toFixed(1);
-            if (parseFloat(pct) < 4) return;
-            const angle = (arc.startAngle + arc.endAngle) / 2;
-            const r     = (arc.innerRadius + arc.outerRadius) / 2;
-            const x     = arc.x + Math.cos(angle) * r;
-            const y     = arc.y + Math.sin(angle) * r;
-            ctx.save();
-            ctx.fillStyle = '#fff'; ctx.font = 'bold 11px DM Sans';
-            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 3;
-            ctx.fillText(pct + '%', x, y);
-            ctx.restore();
-          });
-        }
-      }]
-    });
+    patChartDonut = donutChart('patChartDonut', voci.map(r => r.asset), voci.map(r => r.valore), colori, T, [fmtEur(netto), 'netto']);
+    patChartDonut.options.plugins.legend.display = false; // la legenda con i valori è sotto
+    patChartDonut.update('none');
 
-    // Legenda custom a lato (sostituisce quella nativa)
-    const legEl = document.getElementById('patDonutLegend');
-    if (legEl) {
-      let legHtml = '<div style="display:flex;flex-direction:column;gap:8px;">';
-      rows.forEach((r, i) => {
-        const pct = (r.valore / totAll * 100).toFixed(1);
-        const isAtt = r.tipologia.toLowerCase().includes('attiv');
-        legHtml += `<div style="display:flex;align-items:center;gap:8px;font-size:12px;">
-          <div style="width:10px;height:10px;border-radius:50%;background:${donutColors[i]};flex-shrink:0;"></div>
-          <span style="color:var(--text-secondary);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(r.asset)}">${escHtml(r.asset)}</span>
-          <span style="font-family:'Space Mono',monospace;font-size:11px;color:${isAtt?'var(--accent-green)':'var(--accent-red)'};white-space:nowrap;">${pct}%</span>
-          <span style="font-family:'Space Mono',monospace;font-size:11px;color:var(--text-secondary);white-space:nowrap;">${fmtEur(r.valore)}</span>
-        </div>`;
-      });
-      legHtml += '</div>';
-      legEl.innerHTML = legHtml;
-    }
+    document.getElementById('patDonutLegend').innerHTML = voci.map((r, i) => `
+      <div><i style="background:${colori[i]}"></i><span title="${escHtml(r.asset)}">${escHtml(r.asset)}</span><span>${fmtEur(r.valore)}</span><span>${fmtPct(r.valore / totAll * 100)}</span></div>`).join('');
 
     // Tabelle
-    const buildTable = (arr, colorClass) => {
+    const buildTable = (arr) => {
       const tot = arr.reduce((s,r) => s+r.valore, 0);
-      let h = `<thead><tr><th style="text-align:left">Asset</th><th style="text-align:right">Valore</th><th style="text-align:right">%</th></tr></thead><tbody>`;
+      let h = `<thead><tr><th>Asset</th><th>Valore</th><th>%</th></tr></thead><tbody>`;
       arr.sort((a,b) => b.valore-a.valore).forEach(r => {
-        const pct = tot > 0 ? (r.valore/tot*100).toFixed(1) : '0.0';
+        const pct = fmtPct(tot > 0 ? r.valore/tot*100 : 0);
         h += `<tr>
-          <td style="font-weight:600">${escHtml(r.asset)}</td>
-          <td style="text-align:right;font-family:'Space Mono',monospace;font-size:12px" class="${colorClass}">${fmtEur(r.valore)}</td>
-          <td style="text-align:right;color:var(--text-secondary);font-size:12px">${pct}%</td>
+          <td>${escHtml(r.asset)}</td>
+          <td>${fmtEur(r.valore)}</td>
+          <td>${pct}</td>
         </tr>`;
       });
-      h += `<tr class="tot-row"><td>Totale</td><td style="text-align:right;font-family:'Space Mono',monospace;font-size:12px" class="${colorClass}">${fmtEur(tot)}</td><td></td></tr></tbody>`;
+      h += `<tr class="tot-row"><td>Totale</td><td>${fmtEur(tot)}</td><td></td></tr></tbody>`;
       return h;
     };
 
-    document.getElementById('patTabellaAttivi').innerHTML  = buildTable(attivi,  'pos');
-    document.getElementById('patTabellaPassivi').innerHTML = buildTable(passivi, 'neg');
+    document.getElementById('patTabellaAttivi').innerHTML  = buildTable(attivi);
+    document.getElementById('patTabellaPassivi').innerHTML = buildTable(passivi);
+    ['patTabellaAttivi','patTabellaPassivi'].forEach(id => enableSort(document.getElementById(id)));
   }
 
 
@@ -2767,7 +2770,7 @@
   }
 
   function renderCalGrid() {
-    const fmtEur = v => v.toLocaleString('it-IT', { style:'currency', currency:'EUR', maximumFractionDigits:0 });
+    const fmtEur = v => v.toLocaleString('it-IT', { style:'currency', currency:'EUR', useGrouping:'always', maximumFractionDigits:0 });
 
     // Aggiorna header mese
     const mesi = ['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
@@ -2793,7 +2796,7 @@
     let html = '';
     // Intestazioni giorni
     ['Lun','Mar','Mer','Gio','Ven','Sab','Dom'].forEach(g => {
-      html += `<div style="text-align:center;font-size:11px;font-weight:600;color:var(--text-hint);padding:4px 0;">${g}</div>`;
+      html += `<div class="cal-wd">${g}</div>`;
     });
 
     // Celle vuote iniziali
@@ -2807,90 +2810,67 @@
       const totEnt = spese.filter(r => r.tipo === 'Entrate').reduce((s,r) => s + (parseCosto(r.costo)), 0);
       const isOggi = oggi.getDate()===d && oggi.getMonth()===calMonth && oggi.getFullYear()===calYear;
 
-      let dotHtml = '';
-      if (totEnt > 0) dotHtml += `<span style="font-size:9px;color:var(--accent-green)">▲${fmtEur(totEnt)}</span> `;
-      if (totUsc > 0) dotHtml += `<span style="font-size:9px;color:var(--accent-red)">▼${fmtEur(totUsc)}</span>`;
-
-      html += `<div class="cal-day${isOggi?' cal-today':''}" onclick="calDayClick(${d})" style="cursor:pointer">
-        <div style="font-size:12px;font-weight:${isOggi?'700':'500'};margin-bottom:2px">${d}</div>
-        <div style="line-height:1.3">${dotHtml}</div>
-      </div>`;
+      const descr = [totEnt > 0 && `entrate ${fmtEur(totEnt)}`, totUsc > 0 && `uscite ${fmtEur(totUsc)}`].filter(Boolean).join(', ') || 'nessuna voce';
+      html += `<button type="button" class="cal-day${isOggi?' cal-today':''}" onclick="calDayClick(${d})" aria-label="${d} ${mesi[calMonth]}: ${descr}">
+        <span class="cal-num">${d}</span>
+        ${totEnt > 0 ? `<span class="cal-amt pos">+${fmtEur(totEnt)}</span>` : ''}
+        ${totUsc > 0 ? `<span class="cal-amt neg">−${fmtEur(totUsc)}</span>` : ''}
+      </button>`;
     }
 
     document.getElementById('calGrid').innerHTML = html;
   }
 
-  window.calDayClick = function(day) {
-    const date = `${calYear}-${String(calMonth+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+  // Anno e mese espliciti: la heatmap apre anche giorni fuori dal mese mostrato
+  const calPopup = document.getElementById('calPopup');
+  let calPopupDate = null;
+
+  window.calDayClick = function(day, year = calYear, month = calMonth) {
+    const date = `${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
     const spese = allRows.filter(r => r.data === date);
-    const giorniSett = ['Domenica','Lunedì','Martedì','Mercoledì','Giovedì','Venerdì','Sabato'];
-    const dObj = new Date(date);
+    const eur = v => v.toLocaleString('it-IT', { style:'currency', currency:'EUR', useGrouping:'always' });
+    const somma = tipo => spese.filter(r => r.tipo === tipo).reduce((s,r) => s + parseCosto(r.costo), 0);
+    const totUsc = somma('Uscite'), totEnt = somma('Entrate');
 
-    let html = `<div style="margin-bottom:14px;">
-      <div style="font-weight:600;font-size:15px;">${giorniSett[dObj.getDay()]} ${day}/${calMonth+1}/${calYear}</div>
-      <div style="font-size:12px;color:var(--text-hint);margin-top:2px;">${spese.length ? spese.length + (spese.length === 1 ? ' operazione — tocca per modificare' : ' operazioni — tocca per modificare') : ''}</div>
-    </div>`;
+    const titolo = new Date(year, month, day).toLocaleDateString('it-IT', { weekday:'long', day:'numeric', month:'long', year:'numeric' });
+    document.getElementById('calPopupT').textContent = titolo.charAt(0).toUpperCase() + titolo.slice(1);
+    document.getElementById('calPopupSub').textContent = spese.length
+      ? `${spese.length} ${spese.length === 1 ? 'operazione' : 'operazioni'}, tocca per modificare` : '';
 
-    if (spese.length) {
-      const totUsc = spese.filter(r => r.tipo === 'Uscite').reduce((s,r) => s + parseCosto(r.costo), 0);
-      const totEnt = spese.filter(r => r.tipo === 'Entrate').reduce((s,r) => s + parseCosto(r.costo), 0);
+    document.getElementById('calPopupBody').innerHTML = !spese.length
+      ? '<p class="empty-line">Nessuna spesa registrata in questo giorno.</p>'
+      : `<div class="calp-list">${spese.map(r => {
+          const usc = r.tipo !== 'Entrate';
+          return `<button type="button" class="calp-row" onclick="calEditSpesa(${r.rowIndex})">
+            <span><b>${escHtml(r.descrizione || r.categoria)}</b><small>${escHtml(r.categoria)}</small></span>
+            <span class="calp-val${usc ? '' : ' pos'}">${usc ? '−' : '+'}${eur(parseCosto(r.costo))}</span>${ic('pencil')}
+          </button>`;
+        }).join('')}</div>
+        <div class="calp-tot"><span>${totEnt > 0 ? `Entrate ${eur(totEnt)}` : ''}</span><span>${totUsc > 0 ? `Uscite ${eur(totUsc)}` : ''}</span></div>`;
 
-      html += `<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px">`;
-      spese.forEach(r => {
-        const v = parseCosto(r.costo);
-        const isUsc = r.tipo !== 'Entrate';
-        html += `<div class="calp-row" onclick="calEditSpesa(${r.rowIndex})" title="Modifica">
-          <div style="min-width:0;flex:1;">
-            <div class="calp-desc">${escHtml(r.descrizione || r.categoria)}</div>
-            <div class="calp-cat">${escHtml(r.categoria)}</div>
-          </div>
-          <span class="calp-val ${isUsc ? 'neg' : 'pos'}">${isUsc ? '−' : '+'}${v.toLocaleString('it-IT',{style:'currency',currency:'EUR'})}</span>
-          <svg class="calp-pen" width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M9 2l2 2-7 7H2V9L9 2z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
-        </div>`;
-      });
-      html += '</div>';
-
-      html += `<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-secondary);border-top:1px solid var(--border-idle);padding-top:10px;margin-bottom:14px;">
-        <span>${totEnt > 0 ? 'Entrate <b style="color:var(--accent-green)">' + totEnt.toLocaleString('it-IT',{style:'currency',currency:'EUR'}) + '</b>' : ''}</span>
-        <span>${totUsc > 0 ? 'Uscite <b style="color:var(--accent-red)">' + totUsc.toLocaleString('it-IT',{style:'currency',currency:'EUR'}) + '</b>' : ''}</span>
-      </div>`;
-    } else {
-      html += `<div style="color:var(--text-secondary);font-size:13px;margin-bottom:14px">Nessuna spesa registrata in questo giorno.</div>`;
-    }
-
-    html += `<button class="btn-submit" style="width:100%;justify-content:center;" onclick="calOpenInsert('${date}')">
-      <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-      Nuova spesa
-    </button>`;
-    document.getElementById('calPopupBody').innerHTML = html;
-
-    const popup = document.getElementById('calPopup');
-    popup.style.display = 'flex';
+    calPopupDate = date;
+    openModal(calPopup);
   };
 
-  window.calOpenInsert = function(date) {
-    document.getElementById('calPopup').style.display = 'none';
+  document.getElementById('calPopupAdd').addEventListener('click', () => {
+    closeModal(calPopup);
     // Apri il form inserimento con data precompilata
     showSection('inserimento');
-    const inp = document.getElementById('fieldData');
-    if (inp) inp.value = date;
-  };
+    fieldData.value = calPopupDate;
+  });
 
   // Click su una voce del popup → apre la modale di modifica (resta sul
   // calendario, che si ridisegna dopo il salvataggio)
   window.calEditSpesa = function(rowIndex) {
-    document.getElementById('calPopup').style.display = 'none';
+    closeModal(calPopup);
     window.startEdit(null, rowIndex);
   };
 
   function renderCalChart() {
     if (!allRows.length) return;
 
-    const fmtEur    = v => v.toLocaleString('it-IT', { style:'currency', currency:'EUR', maximumFractionDigits:0 });
-    const isDark    = document.documentElement.getAttribute('data-theme') !== 'light';
-    const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
-    Chart.defaults.color = isDark ? '#888' : '#666';
-    Chart.defaults.font.family = 'DM Sans';
+    const fmtEur    = v => v.toLocaleString('it-IT', { style:'currency', currency:'EUR', useGrouping:'always', maximumFractionDigits:0 });
+    const T = chartTheme(), gridColor = T.grid, textColor = T.soft;
 
     const rangeStart = calRangeStart;
     const rangeEnd   = calRangeEnd;
@@ -2921,21 +2901,21 @@
     calChartLine = new Chart(nL, {
       type: 'line',
       data: { labels, datasets: [
-        { label:'Entrate', data:dataEnt, borderColor:'#2ecc71', backgroundColor:'rgba(46,204,113,0.1)', borderWidth:2, pointRadius:3, fill:true, tension:0.3 },
-        { label:'Uscite',  data:dataUsc, borderColor:'#ff3b3b', backgroundColor:'rgba(255,59,59,0.1)',  borderWidth:2, pointRadius:3, fill:true, tension:0.3 },
+        { label:'Entrate', data:dataEnt, borderColor:T.ent, backgroundColor:alpha(T.ent,0.1), borderWidth:2, pointRadius:3, fill:true, tension:0.3 },
+        { label:'Uscite',  data:dataUsc, borderColor:T.usc, backgroundColor:alpha(T.usc,0.1),  borderWidth:2, pointRadius:3, fill:true, tension:0.3 },
       ]},
       options: {
         responsive:true, maintainAspectRatio:false,
         plugins: { legend:{ position:'bottom', labels:{ boxWidth:12, padding:16 }},
           tooltip:{ callbacks:{ label: ctx => ' ' + fmtEur(ctx.parsed.y) }}},
         scales: { x:{ grid:{color:gridColor}, ticks:{ maxTicksLimit:12 }},
-          y:{ grid:{color:gridColor}, ticks:{ callback: v => fmtEur(v) }}}
+          y:{ grid:{color:gridColor}, ticks:{ callback: fmtAxis }}}
       }
     });
 
     // Aggiorna label range
     const fmt = d => `${MESI_SHORT[d.getMonth()]} ${d.getFullYear()}`;
-    document.getElementById('calRangeLabel').textContent = fmt(rangeStart) + ' — ' + fmt(rangeEnd);
+    document.getElementById('calRangeLabel').textContent = fmt(rangeStart) + ' – ' + fmt(rangeEnd);
   }
 
   function renderHeatmap() {
@@ -2961,7 +2941,7 @@
     while (startDate.getDay() !== 1) startDate.setDate(startDate.getDate() - 1);
 
     const fmtDate = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-    const fmtEur  = v => v.toLocaleString('it-IT', { style:'currency', currency:'EUR', maximumFractionDigits:0 });
+    const fmtEur  = v => v.toLocaleString('it-IT', { style:'currency', currency:'EUR', useGrouping:'always', maximumFractionDigits:0 });
 
     // Settimane come colonne, giorni (lun-dom) come righe
     const weeks = [];
@@ -2977,16 +2957,10 @@
       weeks.push(week);
     }
 
-    // Intensità colore: 0=trasparente, max=rosso pieno
-    const getColor = val => {
-      if (!val) return 'var(--bg3)';
-      const t = Math.min(val / maxVal, 1);
-      // da verde chiaro a rosso intenso
-      const r = Math.round(80  + t * 175);
-      const g = Math.round(180 - t * 150);
-      const b = Math.round(80  - t * 50);
-      return `rgb(${r},${g},${b})`;
-    };
+    // Intensità: una sola tinta, più piena = più spesa
+    const T = chartTheme();
+    const tinta = t => mixHex(T.usc, T.surface, 0.2 + t * 0.8);
+    const getColor = val => val ? tinta(Math.min(val / maxVal, 1)) : T.empty;
 
     const MESI = ['Gen','Feb','Mar','Apr','Mag','Giu','Lug','Ago','Set','Ott','Nov','Dic'];
     const GIORNI = ['L','M','M','G','V','S','D'];
@@ -3008,44 +2982,35 @@
     }
 
     // Label mesi sopra
-    let monthLabels = `<div style="display:flex;gap:${gap}px;margin-bottom:3px;padding-left:20px;">`;
+    let monthLabels = `<div style="gap:${gap}px;margin-bottom:4px;padding-left:20px;">`;
     let lastMonth = -1;
-    shownWeeks.forEach((week, wi) => {
-      const m = new Date(week[0].date).getMonth();
-      if (m !== lastMonth) {
-        monthLabels += `<div style="width:${cellW}px;font-size:9px;color:var(--text-hint);white-space:nowrap;overflow:visible;">${MESI[m]}</div>`;
-        lastMonth = m;
-      } else {
-        monthLabels += `<div style="width:${cellW}px;"></div>`;
-      }
+    const meseDi = week => Number(week[0].date.slice(5, 7)) - 1;
+    shownWeeks.forEach((week, i) => {
+      const m = meseDi(week);
+      // un mese con meno di 3 settimane visibili non ha spazio per l'etichetta
+      const spazio = shownWeeks[i + 2] ? meseDi(shownWeeks[i + 2]) === m : true;
+      monthLabels += `<span style="flex:0 0 ${cellW}px;width:${cellW}px;white-space:nowrap;">${m !== lastMonth && spazio ? MESI[m] : ''}</span>`;
+      lastMonth = m;
     });
     monthLabels += '</div>';
 
     // Griglia: giorni sull'asse Y, settimane su X
-    let grid = `<div style="display:flex;gap:${gap}px;">`;
-    // Label giorni
-    grid += `<div style="display:flex;flex-direction:column;gap:${gap}px;margin-right:4px;">`;
-    GIORNI.forEach(g => grid += `<div style="height:${cellW}px;font-size:9px;color:var(--text-hint);line-height:${cellW}px;">${g}</div>`);
+    let grid = `<div style="gap:${gap}px;"><div style="display:grid;gap:${gap}px;width:${20 - gap}px;">`;
+    GIORNI.forEach((g, i) => grid += `<span style="height:${cellW}px;line-height:${cellW}px;">${i % 2 ? '' : g}</span>`);
     grid += '</div>';
 
     shownWeeks.forEach(week => {
-      grid += `<div style="display:flex;flex-direction:column;gap:${gap}px;">`;
+      grid += `<div style="display:grid;gap:${gap}px;">`;
       week.forEach(({ date, val, isFuture }) => {
-        const color = isFuture ? 'transparent' : getColor(val);
-        const tip   = val > 0 ? `${date}: ${fmtEur(val)}` : date;
-        grid += `<div title="${tip}" style="width:${cellW}px;height:${cellW}px;border-radius:2px;background:${color};cursor:${val>0?'pointer':'default'}"
-          ${val > 0 ? `onclick="calDayClick(${new Date(date).getDate()}); calYear=${new Date(date).getFullYear()}; calMonth=${new Date(date).getMonth()};"` : ''}></div>`;
+        const [y, m, d] = date.split('-').map(Number);
+        const tip = formatDataDisplay(date) + (val > 0 ? `: ${fmtEur(val)}` : '');
+        grid += `<i title="${tip}" style="width:${cellW}px;height:${cellW}px;background:${isFuture ? 'transparent' : getColor(val)}"${val > 0 ? ` onclick="calDayClick(${d},${y},${m - 1})"` : ''}></i>`;
       });
       grid += '</div>';
     });
     grid += '</div>';
 
-    // Legenda
-    const legend = `<div style="display:flex;align-items:center;gap:6px;margin-top:10px;font-size:11px;color:var(--text-secondary);">
-      <span>Meno</span>
-      ${[0, 0.25, 0.5, 0.75, 1].map(t => `<div style="width:14px;height:14px;border-radius:3px;background:${t===0?'var(--bg3)':`rgb(${Math.round(80+t*175)},${Math.round(180-t*150)},${Math.round(80-t*50)})`}"></div>`).join('')}
-      <span>Di più</span>
-    </div>`;
+    const legend = `<div class="hm-legend"><span>Meno</span>${[0, 0.25, 0.5, 0.75, 1].map(t => `<i style="background:${t ? tinta(t) : T.empty}"></i>`).join('')}<span>Di più</span></div>`;
 
     container.innerHTML = monthLabels + grid + legend;
   }
@@ -3087,6 +3052,11 @@
       const pctR = (posR * 100).toFixed(1) + '%';
       thumbL.style.left = pctL;
       thumbR.style.left = pctR;
+      [[thumbL, posL, calRangeStart], [thumbR, posR, calRangeEnd]].forEach(([t, p, d]) => {
+        t.setAttribute('aria-valuemin', 0); t.setAttribute('aria-valuemax', 100);
+        t.setAttribute('aria-valuenow', Math.round(p * 100));
+        t.setAttribute('aria-valuetext', d.toLocaleDateString('it-IT', { month:'long', year:'numeric' }));
+      });
       track.style.left  = pctL;
       track.style.width = ((posR - posL) * 100).toFixed(1) + '%';
       renderCalChart();
@@ -3129,6 +3099,16 @@
 
     makeDraggable(thumbL, true);
     makeDraggable(thumbR, false);
+
+    [thumbL, thumbR].forEach(thumb => thumb.addEventListener('keydown', e => {
+      const verso = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+      if (!verso) return;
+      e.preventDefault();
+      const passo = verso * 0.02;
+      if (thumb === thumbL) posL = Math.max(0, Math.min(posL + passo, posR - 0.01));
+      else                  posR = Math.min(1, Math.max(posR + passo, posL + 0.01));
+      updateFromPos();
+    }));
   }
 
 
@@ -3207,7 +3187,7 @@
 
   // ═══ Elenco spese: import / export CSV ═══════════════════════
   document.getElementById('btnCsvExport').addEventListener('click', () => {
-    if (!allRows.length) { alert('Nessun dato da esportare.'); return; }
+    if (!allRows.length) { noticeDialog('Niente da esportare', 'Non ci sono ancora voci registrate.'); return; }
     const lines = ['Data;Costo;Descrizione;Categoria;Tipo'];
     [...allRows]
       .sort((a, b) => new Date(b.data) - new Date(a.data))
@@ -3217,10 +3197,9 @@
 
   // Import spese: bottone → modale con istruzioni e modello
   const csvImportModal = document.getElementById('csvImportModal');
-  document.getElementById('btnCsvImport').addEventListener('click', () => { csvImportModal.style.display = 'flex'; });
-  document.getElementById('csvImpAnnulla').addEventListener('click', () => { csvImportModal.style.display = 'none'; });
+  document.getElementById('btnCsvImport').addEventListener('click', () => openModal(csvImportModal));
   document.getElementById('btnCsvChooseFile').addEventListener('click', () => {
-    csvImportModal.style.display = 'none';
+    closeModal(csvImportModal);
     document.getElementById('csvFileInput').click();
   });
   document.getElementById('btnCsvTemplate').addEventListener('click', () => {
@@ -3238,7 +3217,7 @@
     const cells = csvParseText(await file.text());
     csvReport = analizzaCsvSpese(cells, file.name);
     renderCsvReport();
-    csvReportModal.style.display = 'flex';
+    openModal(csvReportModal);
   });
 
   // ─── Import: analisi riga per riga + modale di anteprima ──────
@@ -3307,8 +3286,9 @@
     const rep = csvReport;
     const nDup = rep.valide.filter(v => v.duplicato).length;
     const nAvv = rep.valide.filter(v => v.avvisi.length).length;
-    document.getElementById('csvRepFile').textContent = `${rep.fileName} — ${rep.totaleRighe} righe di dati`;
-    document.getElementById('csvSkipDupWrap').style.display = nDup ? '' : 'none';
+    document.getElementById('csvRepFile').textContent = `${rep.fileName}, ${rep.totaleRighe} ${rep.totaleRighe === 1 ? 'riga' : 'righe'} di dati`;
+    document.getElementById('csvSkipDupWrap').hidden = !nDup;
+    document.getElementById('csvRepScarta').hidden = !rep.scartate.length;
     document.getElementById('csvSkipDupLabel').textContent = `Escludi i possibili doppioni (${nDup})`;
 
     const stat = (n, label, cls) => `<div class="csv-stat ${cls}"><span class="csv-stat-n">${n}</span><span class="csv-stat-l">${label}</span></div>`;
@@ -3327,19 +3307,20 @@
     }
     if (rep.valide.length) {
       html += `<p class="csv-rep-h">Righe valide</p>
-        <table class="csv-rep-table"><thead><tr><th>Riga</th><th>Data</th><th>Descrizione</th><th>Categoria</th><th>Tipo</th><th style="text-align:right">Costo</th></tr></thead><tbody>` +
+        <table class="csv-rep-table"><thead><tr><th>Riga</th><th>Data</th><th>Descrizione</th><th>Categoria</th><th>Tipo</th><th class="num">Costo</th></tr></thead><tbody>` +
         rep.valide.map(v => {
           const note = [...v.avvisi, ...(v.duplicato ? [`possibile doppione (${v.duplicato})`] : [])];
           return `<tr class="${v.duplicato ? 'dup' : v.avvisi.length ? 'warn' : ''}">
             <td>${v.line}</td><td>${formatDataDisplay(v.data)}</td>
-            <td title="${escHtml(v.desc)}">${escHtml(v.desc)}${note.length ? `<div class="csv-note">⚠ ${escHtml(note.join(' · '))}</div>` : ''}</td>
+            <td title="${escHtml(v.desc)}">${escHtml(v.desc)}${note.length ? `<div class="csv-note">${escHtml(note.join(' · '))}</div>` : ''}</td>
             <td>${escHtml(v.cat)}</td><td>${v.tipo}</td>
-            <td style="text-align:right">${fmtEur(v.costo)}</td></tr>`;
+            <td class="num">${fmtEur(v.costo)}</td></tr>`;
         }).join('') + '</tbody></table>';
     }
-    if (!rep.totaleRighe) html = '<p class="csv-rep-empty">Il file non contiene righe di dati.</p>';
+    if (!rep.totaleRighe) html = '<p class="empty-line">Il file non contiene righe di dati.</p>';
     document.getElementById('csvRepBody').innerHTML = html;
-    document.getElementById('csvRepFeedback').className = 'form-feedback';
+    document.querySelectorAll('#csvRepBody table').forEach(enableSort);
+    modalFeedback('csvRepFeedback', '');
     updateCsvImportBtn();
   }
 
@@ -3351,9 +3332,9 @@
   }
 
   document.getElementById('csvSkipDup').addEventListener('change', updateCsvImportBtn);
-  document.getElementById('csvRepAnnulla').addEventListener('click', () => { csvReportModal.style.display = 'none'; csvReport = null; });
+  csvReportModal.addEventListener('close', () => { csvReport = null; });
   document.getElementById('csvRepScarta').addEventListener('click', () => {
-    if (!csvReport?.scartate.length) { alert('Nessuna riga scartata.'); return; }
+    if (!csvReport?.scartate.length) return;
     csvDownload('righe-scartate.csv', ['Riga;Motivo;Contenuto originale',
       ...csvReport.scartate.map(s => [s.line, s.motivo.replace(/;/g, ','), '"' + s.raw.replace(/"/g, '""') + '"'].join(';'))]);
   });
@@ -3361,41 +3342,50 @@
   document.getElementById('csvRepImporta').addEventListener('click', async () => {
     const righe = csvRigheDaImportare();
     if (!righe.length) return;
-    const btn = document.getElementById('csvRepImporta');
-    const fb  = document.getElementById('csvRepFeedback');
-    btn.disabled = true; btn.textContent = 'Importazione…';
     const rows = righe.map(v => [v.data, fmtCostoStore(v.costo), v.desc, v.cat, v.tipo, v.mese, v.anno]);
-    const json = await asCall({ action: 'append_many', rows: JSON.stringify(rows) });
+    modalFeedback('csvRepFeedback', '');
+    const json = await whileBusy(document.getElementById('csvRepImporta'), 'Importazione…',
+      () => asCall({ action: 'append_many', rows: JSON.stringify(rows) }));
     if (json.status !== 'ok') {
-      fb.textContent = '✗ Errore durante l\'import, nessuna voce salvata: ' + json.message;
-      fb.className = 'form-feedback visible error';
-      updateCsvImportBtn();
+      modalFeedback('csvRepFeedback', `Importazione non riuscita. Prima di riprovare controlla l'elenco: con più anni nel file, alcuni potrebbero essere già salvati. Dettaglio: ${json.message}`);
       return;
     }
-    csvReportModal.style.display = 'none';
-    csvReport = null;
-    sessionStorage.removeItem(CACHE_KEY);
+    closeModal(csvReportModal);
     await initApp(true);
-    alert(`✓ Importate ${righe.length} ${righe.length === 1 ? 'voce' : 'voci'}.`);
+    noticeDialog('Importazione completata', righe.length === 1 ? '1 voce aggiunta al registro.' : `${righe.length} voci aggiunte al registro.`);
   });
 
   // ═══ Mutuo: configurazione + CSV ══════════════════════════════
   const mutuoModal = document.getElementById('mutuoModal');
 
-  function mcShowError(msg) {
-    const fb = document.getElementById('mcFeedback');
-    fb.textContent = msg;
-    fb.className = 'form-feedback visible error';
-    setTimeout(() => { fb.className = 'form-feedback'; }, 4000);
+  function mcShowError(msg) { modalFeedback('mcFeedback', msg); }
+
+  // Se c'è già un piano chiede conferma; ritorna true se il nuovo è salvato
+  async function salvaPianoMutuo(rows, onError) {
+    const salva = () => saveMeta('mutuo', rows);
+    if (mAllRate.length) {
+      const ok = await confirmDialog({
+        title: 'Sostituire il piano esistente?',
+        text: `Le ${mAllRate.length} rate attuali verranno sostituite da ${rows.length} nuove rate.\nNon si può annullare.`,
+        confirm: 'Sostituisci', busy: 'Salvataggio…', run: salva,
+      });
+      if (!ok) return false;
+    } else {
+      try { await salva(); } catch (e) { onError(e); return false; }
+    }
+    mAllRate = rows;
+    buildMutuo(mAllRate);
+    toast(`Piano salvato: ${rows.length} rate`);
+    return true;
   }
 
   document.getElementById('btnMutuoConfig').addEventListener('click', () => {
     const now = new Date();
     const inp = document.getElementById('mcPrimaRata');
     if (!inp.value) inp.value = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
-    mutuoModal.style.display = 'flex';
+    mcShowError('');
+    openModal(mutuoModal);
   });
-  document.getElementById('mcAnnulla').addEventListener('click', () => { mutuoModal.style.display = 'none'; });
 
   document.getElementById('mcGenera').addEventListener('click', async () => {
     const debito = parseFloat(document.getElementById('mcDebito').value);
@@ -3413,7 +3403,7 @@
       mcShowError('Rata troppo bassa: non copre gli interessi mensili.');
       return;
     }
-    if (mAllRate.length && !confirm('Sostituire il piano di ammortamento esistente?')) return;
+    mcShowError('');
 
     const [py, pmm] = pm.split('-').map(Number);
     const rows = [];
@@ -3439,11 +3429,7 @@
       d = new Date(d.getFullYear(), d.getMonth() + 1, giorno);
     }
 
-    const json = await asCall({ action: 'save_meta', doc: 'mutuo', json: JSON.stringify(rows) });
-    if (json.status !== 'ok') { mcShowError('Errore nel salvataggio: ' + json.message); return; }
-    mAllRate = rows;
-    mutuoModal.style.display = 'none';
-    buildMutuo(mAllRate);
+    if (await salvaPianoMutuo(rows, e => mcShowError(`Piano non salvato, riprova. Dettaglio: ${e.message}`))) closeModal(mutuoModal);
   });
 
   document.getElementById('btnMutuoCsvTemplate').addEventListener('click', () => {
@@ -3456,10 +3442,9 @@
 
   // Import mutuo: bottone → modale con istruzioni e modello
   const mutuoCsvModal = document.getElementById('mutuoCsvModal');
-  document.getElementById('btnMutuoCsvImport').addEventListener('click', () => { mutuoCsvModal.style.display = 'flex'; });
-  document.getElementById('mutuoCsvAnnulla').addEventListener('click', () => { mutuoCsvModal.style.display = 'none'; });
+  document.getElementById('btnMutuoCsvImport').addEventListener('click', () => openModal(mutuoCsvModal));
   document.getElementById('btnMutuoChooseFile').addEventListener('click', () => {
-    mutuoCsvModal.style.display = 'none';
+    closeModal(mutuoCsvModal);
     document.getElementById('mutuoCsvInput').click();
   });
 
@@ -3468,20 +3453,15 @@
     e.target.value = '';
     if (!file) return;
     const cells = csvParseText(await file.text());
-    if (!cells.length) { alert('File vuoto.'); return; }
+    if (!cells.length) { noticeDialog('File vuoto', `${file.name} non contiene righe.`); return; }
 
     const start = /^nr/i.test(cells[0][0]) ? 1 : 0;
     const rows = cells.slice(start).filter(c => c.length >= 8 && c[1]);
     if (!rows.length) {
-      alert('Nessuna riga valida.\nColonne attese: Nr;Data;Debito;Debito pagato;Percentuale;Rata;Interesse;Capitale;Pagata');
+      noticeDialog('Nessuna riga valida', `In ${file.name} non ci sono righe con le colonne attese:\nNr; Data; Debito; Debito pagato; Percentuale; Rata; Interesse; Capitale; Pagata`);
       return;
     }
-    if (mAllRate.length && !confirm(`Sostituire il piano esistente con ${rows.length} rate importate?`)) return;
-
-    const json = await asCall({ action: 'save_meta', doc: 'mutuo', json: JSON.stringify(rows) });
-    if (json.status !== 'ok') { alert('Errore nel salvataggio: ' + json.message); return; }
-    mAllRate = rows;
-    buildMutuo(mAllRate);
+    salvaPianoMutuo(rows, e => noticeDialog('Piano non salvato', `Controlla la connessione e ripeti l'importazione.\n\nDettaglio: ${e.message}`));
   });
 
   // ═══ Patrimonio: editor attivi/passivi ════════════════════════
@@ -3492,15 +3472,13 @@
     const row = document.createElement('div');
     row.className = 'pat-edit-row';
     row.innerHTML = `
-      <input class="form-input" type="text" placeholder="Nome asset" value="${escHtml(item.asset || '')}" data-f="asset">
-      <select class="filter-select" data-f="tipologia">
+      <input class="form-input" type="text" placeholder="Nome asset" value="${escHtml(item.asset || '')}" data-f="asset" aria-label="Nome">
+      <select class="filter-select" data-f="tipologia" aria-label="Tipologia">
         <option value="Attivo">Attivo</option>
         <option value="Passivo">Passivo</option>
       </select>
-      <input class="form-input" type="number" step="0.01" placeholder="Valore €" value="${item.valore ?? ''}" data-f="valore">
-      <button class="btn-row delete" title="Rimuovi">
-        <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M3 3l7 7M10 3l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-      </button>`;
+      <input class="form-input" type="number" step="0.01" placeholder="Valore €" value="${item.valore ?? ''}" data-f="valore" aria-label="Valore in euro">
+      <button type="button" class="btn-icon danger" title="Rimuovi" aria-label="Rimuovi">${ic('x')}</button>`;
     row.querySelector('[data-f="tipologia"]').value =
       String(item.tipologia || '').toLowerCase().includes('passiv') ? 'Passivo' : 'Attivo';
     row.querySelector('button').addEventListener('click', () => row.remove());
@@ -3511,24 +3489,27 @@
     patList.innerHTML = '';
     if (patrimonioRows.length) patrimonioRows.forEach(patAddEditorRow);
     else patAddEditorRow();
-    patModal.style.display = 'flex';
+    modalFeedback('patFeedback', '');
+    openModal(patModal);
   });
 
-  document.getElementById('patAddRow').addEventListener('click', () => patAddEditorRow());
-  document.getElementById('patAnnulla').addEventListener('click', () => { patModal.style.display = 'none'; });
+  document.getElementById('patAddRow').addEventListener('click', () => { patAddEditorRow(); patList.lastElementChild.querySelector('input').focus(); });
 
-  document.getElementById('patSalva').addEventListener('click', async () => {
+  document.getElementById('patSalva').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
     const items = [...patList.children].map(row => ({
       asset:     row.querySelector('[data-f="asset"]').value.trim(),
       tipologia: row.querySelector('[data-f="tipologia"]').value,
       valore:    parseFloat(row.querySelector('[data-f="valore"]').value) || 0,
     })).filter(i => i.asset);
 
-    const json = await asCall({ action: 'save_meta', doc: 'patrimonio', json: JSON.stringify(items) });
-    if (json.status !== 'ok') { alert('Errore nel salvataggio: ' + json.message); return; }
+    modalFeedback('patFeedback', '');
+    try { await whileBusy(btn, 'Salvataggio…', () => saveMeta('patrimonio', items)); }
+    catch (err) { modalFeedback('patFeedback', `Patrimonio non salvato, riprova. Dettaglio: ${err.message}`); return; }
     patrimonioRows = items;
-    patModal.style.display = 'none';
+    closeModal(patModal);
     renderPatrimonio();
+    toast('Patrimonio aggiornato');
   });
 
   // ═══ Spese ricorrenti ═════════════════════════════════════════
@@ -3551,7 +3532,7 @@
     return Math.round((d - oggi) / 86400000);
   }
 
-  const fmtEurRic = v => (+v).toLocaleString('it-IT', { style:'currency', currency:'EUR', maximumFractionDigits: 0 });
+  const fmtEurRic = v => (+v).toLocaleString('it-IT', { style:'currency', currency:'EUR', useGrouping:'always', maximumFractionDigits: 0 });
 
   // Spese in arrivo entro `giorni`: una riga per spesa (solo la prossima occorrenza)
   function ricOccorrenze(giorni) {
@@ -3570,10 +3551,16 @@
     if (!cur) return;
     const step = RIC_FREQ[it.ricorrenza] || 12;
     const next = new Date(cur.getFullYear(), cur.getMonth() + step, cur.getDate());
+    const prima = it.prossima;
     it.prossima = `${next.getFullYear()}-${String(next.getMonth()+1).padStart(2,'0')}-${String(next.getDate()).padStart(2,'0')}`;
 
-    const json = await asCall({ action: 'save_meta', doc: 'ricorrenti', json: JSON.stringify(ricorrentiRows) });
-    if (json.status !== 'ok') { alert('Errore nel salvataggio: ' + json.message); return; }
+    try { await saveMeta('ricorrenti', ricorrentiRows); }
+    catch (e) {
+      it.prossima = prima;
+      noticeDialog('Pagamento non registrato', `La scadenza di ${it.nome} è rimasta invariata. Controlla la connessione e riprova.\n\nDettaglio: ${e.message}`);
+      return;
+    }
+    toast(`${it.nome}: prossima scadenza ${next.toLocaleDateString('it-IT')}`);
     renderProssime();
     renderCalKpi();
     updateNotifiche();
@@ -3587,8 +3574,8 @@
     const occ = ricOccorrenze(ricRangeDays);
     if (!occ.length) {
       list.innerHTML = ricorrentiRows.length
-        ? '<p style="color:var(--text-hint);font-size:13px;">Nessuna spesa in arrivo nel periodo selezionato.</p>'
-        : '<p style="color:var(--text-hint);font-size:13px;">Nessuna ricorrenza configurata. Usa "Gestisci" per aggiungerne.</p>';
+        ? '<p class="empty-line">Nessuna spesa in arrivo nel periodo selezionato.</p>'
+        : '<p class="empty-line">Nessuna ricorrenza configurata. Usa "Gestisci" per aggiungerne.</p>';
       return;
     }
     list.innerHTML = occ.map(it => {
@@ -3596,22 +3583,20 @@
       const urgente = giorni <= 31;
       const quando = giorni === 0 ? 'oggi' : giorni === 1 ? 'domani' : `tra ${giorni} giorni`;
       return `
-        <div class="ric-row${urgente ? ' urgente' : ''}">
+        <div class="ric-row">
           <span class="ric-nome">${escHtml(it.nome)}</span>
           <span class="ric-freq">${RIC_FREQ_LABEL[it.ricorrenza] || it.ricorrenza}</span>
           <span class="ric-importo">${it.importo ? fmtEurRic(it.importo) : ''}</span>
           <span class="ric-data">${it.next.toLocaleDateString('it-IT')}</span>
-          <span class="tag ${urgente ? 'tag-amber' : 'tag-neutral'}">${quando}</span>
-          <button class="btn-row save" title="Segna come pagata" onclick="ricPagata(${it._idx})">
-            <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M2 7l3.5 3.5L11 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
+          <span class="badge${urgente ? ' badge-amber' : ''}">${quando}</span>
+          <button type="button" class="btn-icon ok" title="Segna come pagata" aria-label="Segna ${escHtml(it.nome)} come pagata" onclick="ricPagata(${it._idx})">${ic('check')}</button>
         </div>`;
     }).join('');
   }
 
-  document.querySelectorAll('#ricRangePills .u-pill').forEach(pill => {
+  document.querySelectorAll('#ricRangePills button').forEach(pill => {
     pill.addEventListener('click', () => {
-      document.querySelectorAll('#ricRangePills .u-pill').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('#ricRangePills button').forEach(p => p.classList.remove('active'));
       pill.classList.add('active');
       ricRangeDays = parseInt(pill.dataset.range);
       renderProssime();
@@ -3632,8 +3617,8 @@
     const kProxSub = document.getElementById('calKpiProssimaSub');
     if (prox) {
       const giorni = ricGiorniMancanti(prox.next);
-      kProx.textContent = prox.nome + (prox.importo ? ` · ${fmtEurRic(prox.importo)}` : '');
-      kProxSub.textContent = `${prox.next.toLocaleDateString('it-IT')} — ${giorni === 0 ? 'oggi' : giorni === 1 ? 'domani' : 'tra ' + giorni + ' giorni'}`;
+      kProx.textContent = prox.nome + (prox.importo ? `, ${fmtEurRic(prox.importo)}` : '');
+      kProxSub.textContent = `${prox.next.toLocaleDateString('it-IT')}, ${giorni === 0 ? 'oggi' : giorni === 1 ? 'domani' : 'tra ' + giorni + ' giorni'}`;
     } else {
       kProx.textContent = '—';
       kProxSub.textContent = 'nessuna ricorrenza configurata';
@@ -3656,7 +3641,7 @@
     const badge = document.getElementById('notifBadge');
     const list  = document.getElementById('notifList');
 
-    badge.style.display = inArrivo.length ? 'flex' : 'none';
+    badge.hidden = !inArrivo.length;
     badge.textContent = inArrivo.length;
 
     list.innerHTML = inArrivo.length
@@ -3665,8 +3650,8 @@
           const quando = giorni === 0 ? 'oggi' : giorni === 1 ? 'domani' : `tra ${giorni} giorni`;
           return `<div class="notif-item">
             <div>
-              <div class="notif-nome">${escHtml(it.nome)}${it.importo ? ' · ' + fmtEurRic(it.importo) : ''}</div>
-              <div class="notif-sub">${it.next.toLocaleDateString('it-IT')} — ${quando}</div>
+              <div class="notif-nome">${escHtml(it.nome)}${it.importo ? ', ' + fmtEurRic(it.importo) : ''}</div>
+              <div class="notif-sub">${it.next.toLocaleDateString('it-IT')}, ${quando}</div>
             </div>
           </div>`;
         }).join('')
@@ -3676,12 +3661,10 @@
   const notifPanel = document.getElementById('notifPanel');
   document.getElementById('notifBtn').addEventListener('click', (e) => {
     e.stopPropagation();
-    notifPanel.style.display = notifPanel.style.display === 'none' ? 'block' : 'none';
+    notifPanel.hidden = !notifPanel.hidden;
   });
   document.addEventListener('click', (e) => {
-    if (notifPanel.style.display !== 'none' && !e.target.closest('.notif-wrap')) {
-      notifPanel.style.display = 'none';
-    }
+    if (!notifPanel.hidden && !e.target.closest('.notif-wrap')) notifPanel.hidden = true;
   });
 
   // Editor ricorrenze (modale)
@@ -3694,13 +3677,11 @@
     const freqOpts = Object.keys(RIC_FREQ)
       .map(f => `<option value="${f}">${RIC_FREQ_LABEL[f]}</option>`).join('');
     row.innerHTML = `
-      <input class="form-input" type="text" placeholder="Nome (es. Bollo auto)" value="${escHtml(item.nome || '')}" data-f="nome">
-      <input class="form-input" type="number" step="0.01" placeholder="Importo €" value="${item.importo ?? ''}" data-f="importo">
-      <select class="filter-select" data-f="ricorrenza">${freqOpts}</select>
-      <input class="form-input" type="date" value="${item.prossima || ''}" data-f="prossima">
-      <button class="btn-row delete" title="Rimuovi">
-        <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M3 3l7 7M10 3l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-      </button>`;
+      <input class="form-input" type="text" placeholder="Nome (es. Bollo auto)" value="${escHtml(item.nome || '')}" data-f="nome" aria-label="Nome">
+      <input class="form-input" type="number" step="0.01" placeholder="Importo €" value="${item.importo ?? ''}" data-f="importo" aria-label="Importo in euro">
+      <select class="filter-select" data-f="ricorrenza" aria-label="Frequenza">${freqOpts}</select>
+      <input class="form-input" type="date" value="${item.prossima || ''}" data-f="prossima" aria-label="Prossima scadenza">
+      <button type="button" class="btn-icon danger" title="Rimuovi" aria-label="Rimuovi">${ic('x')}</button>`;
     if (item.ricorrenza) row.querySelector('[data-f="ricorrenza"]').value = item.ricorrenza;
     row.querySelector('button').addEventListener('click', () => row.remove());
     ricEditList.appendChild(row);
@@ -3710,13 +3691,21 @@
     ricEditList.innerHTML = '';
     if (ricorrentiRows.length) ricorrentiRows.forEach(ricAddEditorRow);
     else ricAddEditorRow();
-    ricModal.style.display = 'flex';
+    modalFeedback('ricFeedback', '');
+    openModal(ricModal);
   });
 
-  document.getElementById('ricAddRow').addEventListener('click', () => ricAddEditorRow());
-  document.getElementById('ricAnnulla').addEventListener('click', () => { ricModal.style.display = 'none'; });
+  document.getElementById('ricAddRow').addEventListener('click', () => { ricAddEditorRow(); ricEditList.lastElementChild.querySelector('input').focus(); });
 
-  document.getElementById('ricSalva').addEventListener('click', async () => {
+  document.getElementById('ricSalva').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    // Una riga a metà verrebbe scartata in silenzio: meglio dirlo
+    const incomplete = [...ricEditList.children].some(row => {
+      const nome = row.querySelector('[data-f="nome"]').value.trim(), data = row.querySelector('[data-f="prossima"]').value;
+      return !nome !== !data;
+    });
+    if (incomplete) { modalFeedback('ricFeedback', 'Ogni ricorrenza ha bisogno di nome e prossima scadenza.'); return; }
+
     const items = [...ricEditList.children].map(row => ({
       nome:       row.querySelector('[data-f="nome"]').value.trim(),
       importo:    parseFloat(row.querySelector('[data-f="importo"]').value) || 0,
@@ -3724,10 +3713,12 @@
       prossima:   row.querySelector('[data-f="prossima"]').value,
     })).filter(i => i.nome && i.prossima);
 
-    const json = await asCall({ action: 'save_meta', doc: 'ricorrenti', json: JSON.stringify(items) });
-    if (json.status !== 'ok') { alert('Errore nel salvataggio: ' + json.message); return; }
+    modalFeedback('ricFeedback', '');
+    try { await whileBusy(btn, 'Salvataggio…', () => saveMeta('ricorrenti', items)); }
+    catch (err) { modalFeedback('ricFeedback', `Ricorrenze non salvate, riprova. Dettaglio: ${err.message}`); return; }
     ricorrentiRows = items;
-    ricModal.style.display = 'none';
+    closeModal(ricModal);
+    toast('Ricorrenze aggiornate');
     renderProssime();
     renderCalKpi();
     updateNotifiche();
@@ -3744,13 +3735,16 @@
   bmAuthReady.then(user => {
     if (!bmIsAllowed(user)) return; // redirect gestito dal guard in app.html
 
-    // Avatar Google in header
-    const av = document.getElementById('userAvatar');
+    // Avatar Google in header: compare solo se la foto si carica davvero
     if (user.photoURL) {
+      const av = new Image();
+      av.className = 'user-avatar';
+      av.alt = '';
+      av.referrerPolicy = 'no-referrer';
+      av.title = user.displayName || user.email;
+      av.onload = () => document.getElementById('logoutBtn').after(av);
       av.src = user.photoURL;
-      av.style.display = 'block';
     }
-    av.title = user.displayName || user.email;
 
     initApp();
   });

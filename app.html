@@ -1,64 +1,75 @@
 <!DOCTYPE html>
-<html lang="it" data-theme="dark">
+<html lang="it" data-theme="light">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Budget Manager</title>
+<!-- Tema applicato prima del primo disegno: evita il lampo scuro/chiaro -->
+<script>document.documentElement.dataset.theme = localStorage.getItem('instrumenta-theme') === 'dark' ? 'dark' : 'light';</script>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600&family=Space+Mono:wght@700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&display=swap" rel="stylesheet">
 <!-- ?v= da aggiornare a ogni rilascio: evita che il browser usi JS/CSS vecchi con l'HTML nuovo -->
-<link rel="stylesheet" href="style.css?v=20261014b">
+<link rel="stylesheet" href="style.css?v=20261229b">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 </head>
 
 <body>
 
-<!-- ═══ HEADER ═══════════════════════════════════════════════════ -->
-<header>
-  <button class="hamburger" id="hamburgerBtn" aria-label="Menu" aria-expanded="false">
-    <span></span><span></span><span></span>
-  </button>
+<!-- Icone: un solo set, 24px, tratto 1.75 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14A8.5 8.5 0 1 1 10 3.5 6.8 6.8 0 0 0 20.5 14z"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+  <symbol id="i-add" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="i-bars" viewBox="0 0 24 24"><path d="M5 20v-7M12 20V4M19 20v-11"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5zM3 13l9 5 9-5"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 10v10"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8M5 9.5V21h14V9.5M10 21v-6h4v6"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><path d="m3 17 6-6 4 4 8-8M15 7h6v6"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5"/><path d="M16.5 14h.01"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+  <symbol id="i-select" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+</svg>
 
-  <div class="header-logo"><span>■</span> Budget Manager</div>
+<!-- ═══ HEADER ═══════════════════════════════════════════════════ -->
+<header class="topbar">
+  <button type="button" class="btn-icon" id="hamburgerBtn" aria-label="Menu" aria-expanded="false" aria-controls="sidebar"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg></button>
+  <div class="brand"><svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true"><rect width="28" height="28" rx="8"/><path d="M10 14V7.5M18 14v4.5M6.5 14h15"/></svg>Budget Manager</div>
 
   <div class="header-right">
-    <div class="header-badge" id="yearBadge">2025</div>
-
     <div class="notif-wrap">
-      <button class="btn-icon" id="notifBtn" title="Notifiche" aria-label="Notifiche">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-          <path d="M8 2a4 4 0 0 0-4 4v2.5L2.8 11h10.4L12 8.5V6a4 4 0 0 0-4-4z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
-          <path d="M6.5 13.5a1.5 1.5 0 0 0 3 0" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        </svg>
-        <span class="notif-badge" id="notifBadge" style="display:none;">0</span>
+      <button type="button" class="btn-icon" id="notifBtn" title="Notifiche" aria-label="Notifiche">
+        <svg class="ic" aria-hidden="true"><use href="#i-bell"/></svg><span class="notif-badge" id="notifBadge" hidden>0</span>
       </button>
-      <div class="notif-panel" id="notifPanel" style="display:none;">
+      <div class="notif-panel" id="notifPanel" hidden>
         <div class="notif-title">Notifiche</div>
         <div id="notifList"><p class="notif-empty">Nessuna notifica.</p></div>
       </div>
     </div>
-
-    <button class="btn-icon" id="themeToggle" title="Cambia tema" aria-label="Cambia tema">
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-        <circle cx="8" cy="8" r="3.5" stroke="currentColor" stroke-width="1.4"/>
-        <line x1="8" y1="1" x2="8" y2="2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        <line x1="8" y1="13.5" x2="8" y2="15" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        <line x1="1" y1="8" x2="2.5" y2="8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        <line x1="13.5" y1="8" x2="15" y2="8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        <line x1="3.05" y1="3.05" x2="4.11" y2="4.11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        <line x1="11.89" y1="11.89" x2="12.95" y2="12.95" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        <line x1="12.95" y1="3.05" x2="11.89" y2="4.11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        <line x1="4.11" y1="11.89" x2="3.05" y2="12.95" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-      </svg>
-    </button>
-    <button class="btn-icon" id="logoutBtn" title="Esci" aria-label="Esci">
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-        <path d="M6 2H3.5A1.5 1.5 0 0 0 2 3.5v9A1.5 1.5 0 0 0 3.5 14H6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        <path d="M10 5l3 3-3 3M13 8H6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-    </button>
-    <img class="user-avatar" id="userAvatar" alt="" referrerpolicy="no-referrer" style="display:none;">
+    <button type="button" class="btn-icon" id="themeToggle" title="Cambia tema" aria-label="Cambia tema"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg></button>
+    <button type="button" class="btn-icon" id="logoutBtn" title="Esci" aria-label="Esci"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg></button>
   </div>
 </header>
 
@@ -66,105 +77,20 @@
 <div class="layout" id="layout">
 
   <!-- ─── SIDEBAR ─────────────────────────────────────────────── -->
-  <nav class="sidebar" id="sidebar">
-
-    <div class="sidebar-section-label">Gestione</div>
-
-    <div class="nav-item active" data-section="inserimento">
-      <svg class="nav-icon" viewBox="0 0 18 18" fill="none">
-        <rect x="2" y="2" width="14" height="14" rx="3" stroke="currentColor" stroke-width="1.4"/>
-        <line x1="9" y1="6" x2="9" y2="12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        <line x1="6" y1="9" x2="12" y2="9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-      </svg>
-      Inserimento spesa
-    </div>
-
-    <div class="nav-item" data-section="elenco">
-      <svg class="nav-icon" viewBox="0 0 18 18" fill="none">
-        <line x1="3" y1="5" x2="15" y2="5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        <line x1="3" y1="9" x2="15" y2="9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        <line x1="3" y1="13" x2="10" y2="13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-      </svg>
-      Elenco spese
-    </div>
-
-    <div class="nav-item" data-section="calendario">
-      <svg class="nav-icon" viewBox="0 0 18 18" fill="none">
-        <rect x="2" y="4" width="14" height="12" rx="2" stroke="currentColor" stroke-width="1.4"/>
-        <line x1="6"  y1="2" x2="6"  y2="6"  stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        <line x1="12" y1="2" x2="12" y2="6"  stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        <line x1="2"  y1="8" x2="16" y2="8"  stroke="currentColor" stroke-width="1.4"/>
-        <circle cx="6"  cy="12" r="1" fill="currentColor"/>
-        <circle cx="9"  cy="12" r="1" fill="currentColor"/>
-        <circle cx="12" cy="12" r="1" fill="currentColor"/>
-      </svg>
-      Calendario
-    </div>
-
-    <div class="sidebar-section-label">Analisi</div>
-
-    <div class="nav-item" data-section="annuale">
-      <svg class="nav-icon" viewBox="0 0 18 18" fill="none">
-        <rect x="2" y="2" width="14" height="14" rx="3" stroke="currentColor" stroke-width="1.4"/>
-        <line x1="5" y1="7" x2="5" y2="13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        <line x1="9" y1="5" x2="9" y2="13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        <line x1="13" y1="9" x2="13" y2="13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-      </svg>
-      Riepilogo annuale
-    </div>
-
-    <div class="nav-item" data-section="generale">
-      <svg class="nav-icon" viewBox="0 0 18 18" fill="none">
-        <circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.4"/>
-        <path d="M3 9h12M9 3c-2 2-2 4-2 6s0 4 2 6M9 3c2 2 2 4 2 6s0 4-2 6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
-      </svg>
-      Riepilogo generale
-    </div>
-
-    <div class="sidebar-section-label">Strumenti</div>
-
-    <div class="nav-item" data-section="tabelle">
-      <svg class="nav-icon" viewBox="0 0 18 18" fill="none">
-        <rect x="2" y="2" width="14" height="14" rx="3" stroke="currentColor" stroke-width="1.4"/>
-        <line x1="2" y1="7" x2="16" y2="7" stroke="currentColor" stroke-width="1.2"/>
-        <line x1="2" y1="12" x2="16" y2="12" stroke="currentColor" stroke-width="1.2"/>
-        <line x1="7" y1="7" x2="7" y2="16" stroke="currentColor" stroke-width="1.2"/>
-      </svg>
-      Tabelle
-    </div>
-
-    <div class="nav-item" data-section="utenze">
-      <svg class="nav-icon" viewBox="0 0 18 18" fill="none">
-        <path d="M9 2L2 7v9h4v-5h6v5h4V7L9 2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
-      </svg>
-      Utenze domestiche
-    </div>
-
-    <div class="nav-item" data-section="mutuo">
-      <svg class="nav-icon" viewBox="0 0 18 18" fill="none">
-        <rect x="2" y="5" width="14" height="10" rx="2" stroke="currentColor" stroke-width="1.4"/>
-        <path d="M6 5V4a3 3 0 0 1 6 0v1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        <line x1="9" y1="9" x2="9" y2="11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-      </svg>
-      Mutuo
-    </div>
-
-    <div class="nav-item" data-section="cashflow">
-      <svg class="nav-icon" viewBox="0 0 18 18" fill="none">
-        <polyline points="2,13 6,8 9,11 13,5 16,7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-        <line x1="2" y1="16" x2="16" y2="16" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
-      </svg>
-      Cashflow
-    </div>
-
-    <div class="nav-item" data-section="patrimonio">
-      <svg class="nav-icon" viewBox="0 0 18 18" fill="none">
-        <circle cx="9" cy="9" r="7" stroke="currentColor" stroke-width="1.4"/>
-        <path d="M9 5v4l3 2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-      </svg>
-      Patrimonio
-    </div>
-
+  <nav class="sidebar" id="sidebar" aria-label="Sezioni">
+    <div class="nav-group">Gestione</div>
+    <button type="button" class="nav-item active" data-section="inserimento"><svg class="ic" aria-hidden="true"><use href="#i-add"/></svg>Inserimento spesa</button>
+    <button type="button" class="nav-item" data-section="elenco"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Elenco spese</button>
+    <button type="button" class="nav-item" data-section="calendario"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg>Calendario</button>
+    <div class="nav-group">Analisi</div>
+    <button type="button" class="nav-item" data-section="annuale"><svg class="ic" aria-hidden="true"><use href="#i-bars"/></svg>Riepilogo annuale</button>
+    <button type="button" class="nav-item" data-section="generale"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg>Riepilogo generale</button>
+    <div class="nav-group">Strumenti</div>
+    <button type="button" class="nav-item" data-section="tabelle"><svg class="ic" aria-hidden="true"><use href="#i-table"/></svg>Tabelle</button>
+    <button type="button" class="nav-item" data-section="utenze"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg>Utenze domestiche</button>
+    <button type="button" class="nav-item" data-section="mutuo"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Mutuo</button>
+    <button type="button" class="nav-item" data-section="cashflow"><svg class="ic" aria-hidden="true"><use href="#i-trend"/></svg>Cashflow</button>
+    <button type="button" class="nav-item" data-section="patrimonio"><svg class="ic" aria-hidden="true"><use href="#i-wallet"/></svg>Patrimonio</button>
   </nav>
 
   <!-- Backdrop sidebar (solo mobile/tablet) -->
@@ -172,6 +98,11 @@
 
   <!-- ─── MAIN ─────────────────────────────────────────────────── -->
   <main class="main" id="mainContent">
+
+    <div class="empty-hint" id="emptyHint" hidden>
+      <span>Ancora nessuna voce registrata: i riepiloghi si riempiono da soli appena ne aggiungi una.</span>
+      <button type="button" class="btn btn-primary" id="emptyHintAdd">Aggiungi la prima voce</button>
+    </div>
 
     <!-- ── SEZIONE: Inserimento spesa ───────────────────────────── -->
     <section class="section active" id="sec-inserimento">
@@ -183,109 +114,83 @@
       <div class="form-card">
 
         <!-- Toggle Entrata / Uscita -->
-        <div class="type-toggle" id="typeToggle">
-          <button class="type-btn active" data-type="uscita">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-              <path d="M7 11V3M3 7l4-4 4 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            Uscita
-          </button>
-          <button class="type-btn" data-type="entrata">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-              <path d="M7 3v8M3 7l4 4 4-4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            Entrata
-          </button>
+        <div class="seg" id="typeToggle" role="group" aria-label="Tipo di voce">
+          <button type="button" class="type-btn active" data-type="uscita"><svg class="ic" aria-hidden="true"><use href="#i-arrow-up"/></svg>Uscita</button>
+          <button type="button" class="type-btn" data-type="entrata"><svg class="ic" aria-hidden="true"><use href="#i-arrow-down"/></svg>Entrata</button>
         </div>
 
         <!-- Riga 1: Data + Costo -->
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Data</label>
+            <label class="form-label" for="fieldData">Data</label>
             <input type="date" class="form-input" id="fieldData">
           </div>
           <div class="form-group">
-            <label class="form-label">Costo (€)</label>
+            <label class="form-label" for="fieldCosto">Costo</label>
             <div class="input-prefix-wrap">
               <span class="input-prefix">€</span>
-              <input type="number" class="form-input with-prefix" id="fieldCosto" placeholder="0,00" min="0" step="0.01">
+              <input type="text" inputmode="decimal" autocomplete="off" class="form-input with-prefix" id="fieldCosto" placeholder="0,00">
             </div>
           </div>
         </div>
 
         <!-- Descrizione -->
         <div class="form-group">
-          <label class="form-label">Descrizione</label>
+          <label class="form-label" for="fieldDescrizione">Descrizione</label>
           <input type="text" class="form-input" id="fieldDescrizione" placeholder="es. Spesa al supermercato…">
         </div>
 
         <!-- Categoria -->
         <div class="form-group">
-          <label class="form-label">Categoria</label>
-          <div class="category-grid" id="categoryGrid"></div>
-        </div>
-
-        <div class="divider"></div>
-
-        <!-- Submit -->
-        <div class="form-actions">
-          <button class="btn-reset" id="btnReset">Azzera</button>
-          <button class="btn-submit" id="btnSubmit">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-              <path d="M2 7h10M8 3l4 4-4 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            Salva
-          </button>
+          <span class="form-label" id="catLabel">Categoria</span>
+          <div class="chip-row" id="categoryGrid" role="group" aria-labelledby="catLabel"></div>
         </div>
 
         <!-- Feedback -->
-        <div class="form-feedback" id="formFeedback"></div>
+        <div class="form-feedback" id="formFeedback" role="status"></div>
+
+        <!-- Submit -->
+        <div class="form-actions">
+          <button type="button" class="btn" id="btnReset">Azzera</button>
+          <button type="button" class="btn btn-primary" id="btnSubmit">Salva</button>
+        </div>
+
 
       </div>
     </section>
 
     <!-- ── SEZIONE: Elenco spese ────────────────────────────────── -->
     <section class="section" id="sec-elenco">
-      <div class="section-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+      <div class="section-header">
         <div>
           <h1 class="section-title">Elenco spese</h1>
-          <p class="section-subtitle">Clicca una riga per selezionarla (doppio click per modificarla): le azioni compaiono nella barra in basso.</p>
+          <p class="section-subtitle"><span class="desk-only">Clicca una riga per selezionarla, doppio clic per modificarla.</span><span class="touch-only">Tocca una riga per i dettagli, la maniglia a sinistra per selezionarla.</span></p>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn-reload" id="btnCsvImport">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-              <path d="M7 9V1M4 4l3-3 3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-              <path d="M2 10v1a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-            </svg>
-            Importa CSV
-          </button>
-          <button class="btn-reload" id="btnCsvExport">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-              <path d="M7 1v8M4 6l3 3 3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-              <path d="M2 10v1a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-            </svg>
-            Esporta CSV
-          </button>
-          <button class="btn-reload" id="btnReload">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-              <path d="M12 7A5 5 0 1 1 7 2a5 5 0 0 1 3.54 1.46L12 5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-              <polyline points="12,2 12,5 9,5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            Aggiorna
-          </button>
+        <div class="section-actions">
+          <button type="button" class="btn" id="btnCsvImport"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>Importa CSV</button>
+          <button type="button" class="btn" id="btnCsvExport"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Esporta CSV</button>
+          <button type="button" class="btn" id="btnReload"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Aggiorna</button>
           <input type="file" id="csvFileInput" accept=".csv,text/csv" style="display:none">
         </div>
       </div>
 
       <!-- Filtri -->
-      <div class="filters-card">
+      <div>
         <div class="filters-grid">
+          <div class="filter-group filter-search">
+            <label class="form-label" for="fCerca">Cerca</label>
+            <div class="search-wrap">
+              <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+              <input type="search" class="form-input" id="fCerca" placeholder="es. benzina o 50,91" autocomplete="off" enterkeyhint="search">
+              <button type="button" class="btn-icon" id="fCercaX" title="Cancella ricerca" aria-label="Cancella ricerca" hidden><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+            </div>
+          </div>
           <div class="filter-group">
-            <label class="form-label">Anno</label>
+            <label class="form-label" for="fAnno">Anno</label>
             <select class="filter-select" id="fAnno"><option value="">Tutti</option></select>
           </div>
           <div class="filter-group">
-            <label class="form-label">Mese</label>
+            <label class="form-label" for="fMese">Mese</label>
             <select class="filter-select" id="fMese">
               <option value="">Tutti</option>
               <option value="1">Gennaio</option><option value="2">Febbraio</option>
@@ -297,7 +202,7 @@
             </select>
           </div>
           <div class="filter-group">
-            <label class="form-label">Tipo</label>
+            <label class="form-label" for="fTipo">Tipo</label>
             <select class="filter-select" id="fTipo">
               <option value="">Tutti</option>
               <option value="Uscite">Uscite</option>
@@ -305,13 +210,13 @@
             </select>
           </div>
           <div class="filter-group">
-            <label class="form-label">Categoria</label>
+            <label class="form-label" for="fCategoria">Categoria</label>
             <select class="filter-select" id="fCategoria"><option value="">Tutte</option></select>
           </div>
         </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-top:14px;flex-wrap:wrap;gap:8px;">
-          <span class="elenco-count" id="elencoCount">— voci</span>
-          <button class="btn-clear-filters" id="btnClearFilters">Azzera filtri</button>
+        <div class="filters-foot">
+          <span id="elencoCount" role="status"></span>
+          <button type="button" class="btn-link" id="btnClearFilters" hidden>Azzera filtri</button>
         </div>
       </div>
 
@@ -319,30 +224,15 @@
       <div class="floating-bulk-bar" id="bulkBar" hidden>
         <span class="bulk-count" id="bulkCount"></span>
         <span class="bulk-sum" id="bulkSum"></span>
-        <span class="bulk-sep"></span>
-        <button class="btn-icon" id="btnBulkAll" title="Seleziona tutte le voci filtrate">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg>
-        </button>
-        <button class="btn-icon" id="btnBulkEdit" title="Modifica">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
-        </button>
-        <button class="btn-icon btn-icon-danger" id="btnBulkDelete" title="Elimina selezionate">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-        </button>
-        <button class="btn-icon" id="btnBulkClear" title="Deseleziona (Esc)">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
-        </button>
+        <button type="button" class="btn-icon" id="btnBulkAll" title="Seleziona tutte le voci filtrate" aria-label="Seleziona tutte le voci filtrate"><svg class="ic" aria-hidden="true"><use href="#i-select"/></svg></button>
+        <button type="button" class="btn-icon" id="btnBulkEdit" title="Modifica" aria-label="Modifica le voci selezionate"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg></button>
+        <button type="button" class="btn-icon danger" id="btnBulkDelete" title="Elimina" aria-label="Elimina le voci selezionate"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>
+        <button type="button" class="btn-icon" id="btnBulkClear" title="Deseleziona (Esc)" aria-label="Deseleziona"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
       </div>
 
       <!-- Tabella -->
       <div class="table-wrap" id="tableWrap">
-        <div class="table-loading" id="tableLoading">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" class="spin">
-            <circle cx="10" cy="10" r="8" stroke="var(--border-hover)" stroke-width="2"/>
-            <path d="M10 2a8 8 0 0 1 8 8" stroke="var(--accent-blue)" stroke-width="2" stroke-linecap="round"/>
-          </svg>
-          Caricamento...
-        </div>
+        <div class="table-loading" id="tableLoading"><svg class="ic spin" aria-hidden="true"><use href="#i-refresh"/></svg>Caricamento…</div>
         <table class="spese-table" id="speseTable" style="display:none;">
           <colgroup>
             <col class="col-grip">
@@ -354,16 +244,12 @@
           </colgroup>
           <thead>
             <tr>
-              <th class="th-grip"></th>
-              <th class="th-sortable sort-desc" id="thData">
-                Data <span class="sort-icon">
-                  <svg width="9" height="9" viewBox="0 0 9 9" fill="none"><path d="M4.5 1v7M1.5 5l3 3 3-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </span>
-              </th>
-              <th>Descrizione</th>
-              <th>Categoria</th>
-              <th>Tipo</th>
-              <th class="th-costo" style="text-align:right">Costo</th>
+              <th><span hidden>Selezione</span></th>
+              <th data-sort="data" aria-sort="descending"><button type="button" class="th-sort">Data</button></th>
+              <th data-sort="descrizione" aria-sort="none"><button type="button" class="th-sort">Descrizione</button></th>
+              <th data-sort="categoria" aria-sort="none"><button type="button" class="th-sort">Categoria</button></th>
+              <th data-sort="tipo" aria-sort="none"><button type="button" class="th-sort">Tipo</button></th>
+              <th data-sort="costo" class="th-costo" aria-sort="none"><button type="button" class="th-sort">Costo</button></th>
             </tr>
           </thead>
           <tbody id="speseBody"></tbody>
@@ -383,12 +269,12 @@
       <!-- Filtri in cima -->
       <div class="dash-filters">
         <div class="dash-filter-group">
-          <label class="form-label">Anno</label>
-          <select class="filter-select" id="annoDashSelect" style="width:100px;"></select>
+          <label class="form-label" for="annoDashSelect">Anno</label>
+          <select class="filter-select" id="annoDashSelect"></select>
         </div>
         <div class="dash-filter-group">
-          <label class="form-label">Mese</label>
-          <select class="filter-select" id="meseDashSelect" style="width:130px;">
+          <label class="form-label" for="meseDashSelect">Mese</label>
+          <select class="filter-select" id="meseDashSelect">
             <option value="">Tutto l'anno</option>
             <option value="1">Gennaio</option><option value="2">Febbraio</option>
             <option value="3">Marzo</option><option value="4">Aprile</option>
@@ -400,17 +286,50 @@
         </div>
       </div>
 
+      <!-- KPI row -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <span class="kpi-label">Totale entrate</span>
+          <span class="kpi-value kpi-green" id="kpiEntrate">—</span>
+          <div class="kpi-bar-wrap">
+            <div class="kpi-bar kpi-bar-green" id="kpiEntrateBar" style="width:0%"></div>
+          </div>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Totale uscite</span>
+          <span class="kpi-value kpi-red" id="kpiUscite">—</span>
+          <div class="kpi-bar-wrap">
+            <div class="kpi-bar kpi-bar-red" id="kpiUsciteBar" style="width:0%"></div>
+          </div>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Guadagno</span>
+          <span class="kpi-value" id="kpiSaldo">—</span>
+          <span class="kpi-sub" id="kpiSaldoPct"></span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Tasso di risparmio</span>
+          <span class="kpi-value" id="kpiRisparmio">—</span>
+          <span class="kpi-sub">su entrate totali</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Spesa media giornaliera</span>
+          <span class="kpi-value" id="kpiMediaGiorno">—</span>
+          <span class="kpi-sub" id="kpiMediaGiornoSub"></span>
+        </div>
+      </div>
+
       <!-- Layout principale: colonna sinistra + colonna destra -->
       <div class="dash-main">
 
         <!-- Colonna sinistra: Top10 + Donut categorie -->
         <div class="dash-left">
           <div class="dash-card">
-            <div class="dash-card-title">Top 10 uscite</div>
+            <h2 class="dash-card-title">Top 10 uscite</h2>
             <div id="top10List" class="topn-list"></div>
           </div>
-          <div class="dash-card" style="margin-top:16px;">
-            <div class="dash-card-title">Top 5 categorie</div>
+          <div class="dash-card">
+            <h2 class="dash-card-title">Categorie di uscita</h2>
             <div class="chart-wrap" style="height:260px;"><canvas id="chartDonut"></canvas></div>
           </div>
         </div>
@@ -418,77 +337,44 @@
         <!-- Colonna destra: KPI + grafici -->
         <div class="dash-right">
 
-          <!-- KPI row -->
-          <div class="kpi-grid">
-            <div class="kpi-card">
-              <span class="kpi-label">TOT Entrate</span>
-              <span class="kpi-value kpi-green" id="kpiEntrate">—</span>
-              <div class="kpi-bar-wrap">
-                <div class="kpi-bar kpi-bar-green" id="kpiEntrateBar" style="width:0%"></div>
-              </div>
-            </div>
-            <div class="kpi-card">
-              <span class="kpi-label">TOT Uscite</span>
-              <span class="kpi-value kpi-red" id="kpiUscite">—</span>
-              <div class="kpi-bar-wrap">
-                <div class="kpi-bar kpi-bar-red" id="kpiUsciteBar" style="width:0%"></div>
-              </div>
-            </div>
-            <div class="kpi-card">
-              <span class="kpi-label">Guadagno</span>
-              <span class="kpi-value" id="kpiSaldo">—</span>
-              <span class="kpi-sub" id="kpiSaldoPct"></span>
-            </div>
-            <div class="kpi-card">
-              <span class="kpi-label">Tasso di risparmio</span>
-              <span class="kpi-value kpi-blue" id="kpiRisparmio">—</span>
-              <span class="kpi-sub">su entrate totali</span>
-            </div>
-            <div class="kpi-card">
-              <span class="kpi-label">Spesa media giornaliera</span>
-              <span class="kpi-value" id="kpiMediaGiorno">—</span>
-              <span class="kpi-sub" id="kpiMediaGiornoSub"></span>
-            </div>
-          </div>
-
           <!-- Grafico andamento mensile/giornaliero -->
-          <div class="dash-card" style="margin-top:16px;">
-            <div class="dash-card-title" id="chartMensileTitle">Entrate / Uscite del mese</div>
+          <div class="dash-card">
+            <h2 class="dash-card-title" id="chartMensileTitle">Entrate / Uscite del mese</h2>
             <div class="chart-wrap" style="height:200px;"><canvas id="chartMensile"></canvas></div>
           </div>
 
           <!-- Waterfall guadagno mensile -->
-          <div class="dash-card" style="margin-top:16px;">
-            <div class="dash-card-title">Guadagno</div>
+          <div class="dash-card">
+            <h2 class="dash-card-title">Guadagno</h2>
             <div class="chart-wrap" style="height:260px;"><canvas id="chartWaterfall"></canvas></div>
           </div>
 
           <!-- Grafico confronto periodo precedente -->
-          <div class="dash-card" style="margin-top:16px;">
-            <div class="dash-card-title" id="chartConfrontoTitle">Confronto uscite periodo precedente</div>
+          <div class="dash-card">
+            <h2 class="dash-card-title" id="chartConfrontoTitle">Confronto uscite periodo precedente</h2>
             <div class="chart-wrap" style="height:220px;"><canvas id="chartConfronto"></canvas></div>
           </div>
 
-          <!-- Heatmap mese x categoria -->
-          <div class="dash-card" style="margin-top:16px;">
-            <div class="dash-card-title">Heatmap uscite — mese × categoria</div>
-            <div id="heatmapWrap" style="overflow-x:auto;"></div>
-          </div>
+        </div>
+      </div>
 
-          <!-- Alert anomalie -->
-          <div id="anomalieWrap" style="margin-top:16px;display:none;">
-            <div class="dash-card-title" style="padding:0 0 10px;">⚠ Anomalie di spesa rilevate</div>
-            <div id="anomalieList"></div>
-          </div>
+      <!-- Heatmap mese x categoria -->
+      <div class="dash-card">
+        <h2 class="dash-card-title">Uscite per categoria e mese</h2>
+        <div id="heatmapWrap" class="scroll-x"></div>
+      </div>
 
-          <!-- Tabella riepilogo mensile -->
-          <div class="dash-card" style="margin-top:16px;">
-            <div class="dash-card-title">Riepilogo mensile</div>
-            <div style="overflow-x:auto;">
-              <table class="riepilogo-table" id="tabellaRiepilogoMensile"></table>
-            </div>
-          </div>
+      <!-- Alert anomalie -->
+      <div class="anomalie" id="anomalieWrap" hidden>
+        <h2 class="dash-card-title"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>Mesi sopra la media</h2>
+        <div id="anomalieList"></div>
+      </div>
 
+      <!-- Tabella riepilogo mensile -->
+      <div class="dash-card">
+        <h2 class="dash-card-title">Riepilogo mensile</h2>
+        <div class="scroll-x">
+          <table class="riepilogo-table" id="tabellaRiepilogoMensile"></table>
         </div>
       </div>
 
@@ -504,22 +390,22 @@
       <!-- Filtri -->
       <div class="dash-filters">
         <div class="dash-filter-group">
-          <label class="form-label">Anno</label>
-          <select class="filter-select" id="gAnnoSelect" style="width:110px;">
+          <label class="form-label" for="gAnnoSelect">Anno</label>
+          <select class="filter-select" id="gAnnoSelect">
             <option value="">Tutti</option>
           </select>
         </div>
       </div>
 
       <!-- KPI row -->
-      <div class="kpi-grid" style="margin-bottom:20px;">
+      <div class="kpi-grid">
         <div class="kpi-card">
-          <span class="kpi-label">TOT Entrate</span>
+          <span class="kpi-label">Totale entrate</span>
           <span class="kpi-value kpi-green" id="gKpiEntrate">—</span>
           <div class="kpi-bar-wrap"><div class="kpi-bar kpi-bar-green" id="gKpiEntrateBar" style="width:0%"></div></div>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">TOT Uscite</span>
+          <span class="kpi-label">Totale uscite</span>
           <span class="kpi-value kpi-red" id="gKpiUscite">—</span>
           <div class="kpi-bar-wrap"><div class="kpi-bar kpi-bar-red" id="gKpiUsciteBar" style="width:0%"></div></div>
         </div>
@@ -530,7 +416,7 @@
         </div>
         <div class="kpi-card">
           <span class="kpi-label">Tasso di risparmio</span>
-          <span class="kpi-value kpi-blue" id="gKpiRisparmio">—</span>
+          <span class="kpi-value" id="gKpiRisparmio">—</span>
           <span class="kpi-sub">su entrate totali</span>
         </div>
         <div class="kpi-card">
@@ -546,15 +432,15 @@
         <!-- Colonna sinistra: Top 10 + Donut uscite + Donut entrate -->
         <div class="dash-left">
           <div class="dash-card">
-            <div class="dash-card-title">Top 10 uscite storiche</div>
+            <h2 class="dash-card-title">Top 10 uscite storiche</h2>
             <div id="gTop10List" class="topn-list"></div>
           </div>
-          <div class="dash-card" style="margin-top:16px;">
-            <div class="dash-card-title">Top 5 categorie — uscite</div>
+          <div class="dash-card">
+            <h2 class="dash-card-title">Categorie di uscita</h2>
             <div class="chart-wrap" style="height:260px;"><canvas id="gChartDonutUsc"></canvas></div>
           </div>
-          <div class="dash-card" style="margin-top:16px;">
-            <div class="dash-card-title">Top 5 categorie — entrate</div>
+          <div class="dash-card">
+            <h2 class="dash-card-title">Categorie di entrata</h2>
             <div class="chart-wrap" style="height:260px;"><canvas id="gChartDonutEnt"></canvas></div>
           </div>
         </div>
@@ -564,30 +450,30 @@
 
           <!-- Grafico area entrate vs uscite per anno -->
           <div class="dash-card">
-            <div class="dash-card-title">Andamento annuale — entrate vs uscite</div>
+            <h2 class="dash-card-title">Andamento annuale</h2>
             <div class="chart-wrap" style="height:240px;"><canvas id="gChartArea"></canvas></div>
           </div>
 
           <!-- Waterfall saldo per trimestre -->
-          <div class="dash-card" style="margin-top:16px;">
-            <div class="dash-card-title">Saldo per trimestre</div>
+          <div class="dash-card">
+            <h2 class="dash-card-title">Saldo per trimestre</h2>
             <div class="chart-wrap" style="height:240px;"><canvas id="gChartWaterfall"></canvas></div>
           </div>
 
           <!-- Heatmap anno x categoria -->
-          <div class="dash-card" style="margin-top:16px;">
-            <div class="dash-card-title">Heatmap uscite — anno × categoria</div>
-            <div id="gHeatmapWrap" style="overflow-x:auto;"></div>
+          <div class="dash-card">
+            <h2 class="dash-card-title">Uscite per categoria e anno</h2>
+            <div id="gHeatmapWrap" class="scroll-x"></div>
           </div>
 
-          <!-- Tabella riepilogo per anno -->
-          <div class="dash-card" style="margin-top:16px;">
-            <div class="dash-card-title">Riepilogo per anno</div>
-            <div style="overflow-x:auto;">
-              <table class="riepilogo-table" id="tabellaRiepilogoAnno"></table>
-            </div>
-          </div>
+        </div>
+      </div>
 
+      <!-- Tabella riepilogo per anno -->
+      <div class="dash-card">
+        <h2 class="dash-card-title">Riepilogo per anno</h2>
+        <div class="scroll-x">
+          <table class="riepilogo-table" id="tabellaRiepilogoAnno"></table>
         </div>
       </div>
 
@@ -601,45 +487,39 @@
       </div>
 
       <!-- Filtri -->
-      <div class="dash-filters" style="margin-bottom:20px;">
+      <div class="dash-filters">
         <div class="dash-filter-group">
-          <label class="form-label">Modalità</label>
-          <select class="filter-select" id="tabModoSelect" style="width:160px;">
+          <label class="form-label" for="tabModoSelect">Modalità</label>
+          <select class="filter-select" id="tabModoSelect">
             <option value="anno">Anno singolo</option>
             <option value="tutti">Tutti gli anni</option>
           </select>
         </div>
         <div class="dash-filter-group" id="tabAnnoWrap">
-          <label class="form-label">Anno</label>
-          <select class="filter-select" id="tabAnnoSelect" style="width:100px;"></select>
+          <label class="form-label" for="tabAnnoSelect">Anno</label>
+          <select class="filter-select" id="tabAnnoSelect"></select>
         </div>
       </div>
 
       <!-- Tab Entrate | Uscite -->
-      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
-        <div class="tab-bar" style="margin-bottom:0;">
-          <button class="tab-btn active" data-tab="uscite">Uscite</button>
-          <button class="tab-btn" data-tab="entrate">Entrate</button>
+      <div class="toolbar">
+        <div class="seg">
+          <button type="button" class="tab-btn active" data-tab="uscite">Uscite</button>
+          <button type="button" class="tab-btn" data-tab="entrate">Entrate</button>
         </div>
-        <button class="btn-reload" id="btnPivotToggle">Mostra dettaglio ▾</button>
-        <button class="btn-csv" id="btnDownloadCsv">
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-            <path d="M7 1v8M4 6l3 3 3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M2 10v1a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-          </svg>
-          Scarica CSV
-        </button>
+        <button type="button" class="btn" id="btnPivotToggle" aria-expanded="false">Mostra dettaglio</button>
+        <button type="button" class="btn" id="btnDownloadCsv"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>Scarica CSV</button>
       </div>
 
       <!-- Pannelli tabelle -->
       <div class="tab-panel active" id="tab-uscite">
-        <div class="dash-card" style="margin-top:0;">
-          <div style="overflow-x:auto;"><table class="pivot-table" id="pivotUscite"></table></div>
+        <div class="dash-card">
+          <div class="scroll-x"><table class="pivot-table" id="pivotUscite"></table></div>
         </div>
       </div>
       <div class="tab-panel" id="tab-entrate">
-        <div class="dash-card" style="margin-top:0;">
-          <div style="overflow-x:auto;"><table class="pivot-table" id="pivotEntrate"></table></div>
+        <div class="dash-card">
+          <div class="scroll-x"><table class="pivot-table" id="pivotEntrate"></table></div>
         </div>
       </div>
 
@@ -653,15 +533,15 @@
       </div>
 
       <!-- Filtri -->
-      <div class="dash-filters" style="margin-bottom:20px;">
+      <div class="dash-filters">
         <div class="dash-filter-group">
-          <label class="form-label">Anno</label>
-          <select class="filter-select" id="uAnnoSelect" style="width:100px;"></select>
+          <label class="form-label" for="uAnnoSelect">Anno</label>
+          <select class="filter-select" id="uAnnoSelect"></select>
         </div>
       </div>
 
       <!-- KPI cards per utenza -->
-      <div id="uKpiGrid" class="u-kpi-grid" style="margin-bottom:20px;"></div>
+      <div id="uKpiGrid" class="kpi-grid"></div>
 
       <!-- Layout: colonna sinistra + destra -->
       <div class="dash-main">
@@ -669,7 +549,7 @@
         <!-- Sinistra: donut peso -->
         <div class="dash-left">
           <div class="dash-card">
-            <div class="dash-card-title">Peso per utenza</div>
+            <h2 class="dash-card-title">Peso per utenza</h2>
             <div class="chart-wrap" style="height:300px;"><canvas id="uChartPeso"></canvas></div>
           </div>
         </div>
@@ -677,73 +557,63 @@
         <!-- Destra: area + barre mensili + tabella -->
         <div class="dash-right">
           <div class="dash-card">
-            <div class="dash-card-title">Andamento utenze — tutti gli anni</div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;" id="uAreaPills"></div>
+            <h2 class="dash-card-title">Andamento annuale delle utenze</h2>
+            <div class="chip-row" id="uAreaPills"></div>
             <div class="chart-wrap" style="height:280px;"><canvas id="uChartArea"></canvas></div>
           </div>
           <!-- Barre mensili per categoria selezionabile -->
-          <div class="dash-card" style="margin-top:16px;">
-            <div class="dash-card-title">Dettaglio mensile — tutti gli anni</div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;" id="uStackedPills"></div>
+          <div class="dash-card">
+            <h2 class="dash-card-title">Andamento mensile delle utenze</h2>
+            <div class="chip-row" id="uStackedPills"></div>
             <div class="chart-wrap" style="height:260px;"><canvas id="uChartStacked"></canvas></div>
           </div>
-          <!-- Heatmap con totali -->
-          <div class="dash-card" style="margin-top:16px;">
-            <div class="dash-card-title">Riepilogo utenze per mese</div>
-            <div style="overflow-x:auto;">
-              <table class="pivot-table" id="uTabellaRiepilogo"></table>
-            </div>
-          </div>
-        </div>
 
+        </div>
       </div>
+
+      <!-- Heatmap con totali -->
+      <div class="dash-card">
+        <h2 class="dash-card-title">Riepilogo utenze per mese</h2>
+        <div class="scroll-x">
+          <table class="pivot-table" id="uTabellaRiepilogo"></table>
+        </div>
+      </div>
+
     </section>
 
 
     <!-- ── SEZIONE: Mutuo ────────────────────────────────────────── -->
     <section class="section" id="sec-mutuo">
-      <div class="section-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+      <div class="section-header">
         <div>
           <h1 class="section-title">Mutuo</h1>
           <p class="section-subtitle">Piano di ammortamento e stato del rimborso.</p>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn-reload" id="btnMutuoConfig">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-              <circle cx="7" cy="7" r="2" stroke="currentColor" stroke-width="1.4"/>
-              <path d="M7 1v2M7 11v2M1 7h2M11 7h2M2.8 2.8l1.4 1.4M9.8 9.8l1.4 1.4M11.2 2.8L9.8 4.2M4.2 9.8l-1.4 1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-            </svg>
-            Configura mutuo
-          </button>
-          <button class="btn-reload" id="btnMutuoCsvImport">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-              <path d="M7 9V1M4 4l3-3 3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-              <path d="M2 10v1a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-            </svg>
-            Importa CSV
-          </button>
+        <div class="section-actions">
+          <button type="button" class="btn" id="btnMutuoConfig"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Configura mutuo</button>
+          <button type="button" class="btn" id="btnMutuoCsvImport"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>Importa CSV</button>
           <input type="file" id="mutuoCsvInput" accept=".csv,text/csv" style="display:none">
         </div>
       </div>
 
       <!-- KPI -->
-      <div class="kpi-grid" style="margin-bottom:20px;" id="mutuoKpiGrid">
+      <div class="kpi-grid" id="mutuoKpiGrid">
         <div class="kpi-card">
           <span class="kpi-label">Debito iniziale</span>
           <span class="kpi-value" id="mKpiTotale">—</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">Debito pagato</span>
-          <span class="kpi-value kpi-green" id="mKpiPagato">—</span>
+          <span class="kpi-value" id="mKpiPagato">—</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">Da pagare</span>
-          <span class="kpi-value kpi-red" id="mKpiResiduo">—</span>
+          <span class="kpi-value" id="mKpiResiduo">—</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">Percentuale pagata</span>
-          <span class="kpi-value kpi-blue" id="mKpiPerc">—</span>
-          <div class="kpi-bar-wrap"><div class="kpi-bar kpi-bar-green" id="mKpiPercBar" style="width:0%"></div></div>
+          <span class="kpi-value" id="mKpiPerc">—</span>
+          <div class="kpi-bar-wrap"><div class="kpi-bar kpi-bar-accent" id="mKpiPercBar" style="width:0%"></div></div>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">Tempo rimanente</span>
@@ -758,11 +628,11 @@
         <!-- Sinistra: donut -->
         <div class="dash-left">
           <div class="dash-card">
-            <div class="dash-card-title">Stato rimborso</div>
+            <h2 class="dash-card-title">Stato rimborso</h2>
             <div class="chart-wrap" style="height:300px;"><canvas id="mChartDonut"></canvas></div>
           </div>
-          <div class="dash-card" style="margin-top:16px;">
-            <div class="dash-card-title">Capitale vs Interessi pagati</div>
+          <div class="dash-card">
+            <h2 class="dash-card-title">Capitale e interessi pagati</h2>
             <div class="chart-wrap" style="height:240px;"><canvas id="mChartCapInt"></canvas></div>
           </div>
         </div>
@@ -770,15 +640,15 @@
         <!-- Destra: tabella rate -->
         <div class="dash-right">
           <div class="dash-card">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
-              <div class="dash-card-title" style="margin-bottom:0;">Piano di ammortamento</div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button class="tab-btn active" id="mTabTutte" onclick="mSetTab('tutte')">Tutte</button>
-                <button class="tab-btn" id="mTabPagate" onclick="mSetTab('pagate')">Pagate</button>
-                <button class="tab-btn" id="mTabResiduo" onclick="mSetTab('residue')">Residue</button>
+            <div class="card-head">
+              <h2 class="dash-card-title">Piano di ammortamento</h2>
+              <div class="seg">
+                <button type="button" class="active" id="mTabTutte" onclick="mSetTab('tutte')">Tutte</button>
+                <button type="button" class="" id="mTabPagate" onclick="mSetTab('pagate')">Pagate</button>
+                <button type="button" class="" id="mTabResiduo" onclick="mSetTab('residue')">Residue</button>
               </div>
             </div>
-            <div id="mTabellaWrap" style="overflow-x:auto;max-height:600px;overflow-y:auto;">
+            <div id="mTabellaWrap" class="scroll-box">
               <table class="pivot-table" id="mTabella"></table>
             </div>
           </div>
@@ -798,13 +668,13 @@
       <!-- Filtro anno -->
       <div class="dash-filters">
         <div class="dash-filter-group">
-          <label class="form-label">Anno</label>
-          <select class="filter-select" id="cfAnnoSelect" style="width:110px;"></select>
+          <label class="form-label" for="cfAnnoSelect">Anno</label>
+          <select class="filter-select" id="cfAnnoSelect"></select>
         </div>
       </div>
 
       <!-- KPI cards -->
-      <div class="kpi-grid" style="margin-bottom:20px;">
+      <div class="kpi-grid">
         <div class="kpi-card">
           <span class="kpi-label">Media entrate/mese</span>
           <span class="kpi-value kpi-green" id="cfKpiEntrate">—</span>
@@ -822,14 +692,14 @@
         </div>
         <div class="kpi-card">
           <span class="kpi-label">Proiezione fine anno</span>
-          <span class="kpi-value kpi-blue" id="cfKpiProiezione">—</span>
+          <span class="kpi-value" id="cfKpiProiezione">—</span>
           <span class="kpi-sub">mesi rimanenti × saldo medio</span>
         </div>
       </div>
 
       <!-- Grafico area: entrate vs uscite + previsione -->
-      <div class="dash-card" style="margin-bottom:16px;">
-        <div class="dash-card-title">Entrate vs Uscite — storico + previsione</div>
+      <div class="dash-card">
+        <h2 class="dash-card-title">Entrate e uscite, con previsione</h2>
         <div class="chart-wrap" style="height:280px;"><canvas id="cfChartArea"></canvas></div>
       </div>
 
@@ -839,12 +709,12 @@
         <div class="dash-left">
           <!-- Top categorie uscite -->
           <div class="dash-card">
-            <div class="dash-card-title">Top categorie uscite (media mensile)</div>
+            <h2 class="dash-card-title">Top categorie uscite (media mensile)</h2>
             <div class="chart-wrap" style="height:280px;"><canvas id="cfChartBarUsc"></canvas></div>
           </div>
           <!-- Top categorie entrate -->
-          <div class="dash-card" style="margin-top:16px;">
-            <div class="dash-card-title">Top categorie entrate (media mensile)</div>
+          <div class="dash-card">
+            <h2 class="dash-card-title">Top categorie entrate (media mensile)</h2>
             <div class="chart-wrap" style="height:220px;"><canvas id="cfChartBarEnt"></canvas></div>
           </div>
         </div>
@@ -852,8 +722,8 @@
         <div class="dash-right">
           <!-- Tabella dettagliata mese per mese -->
           <div class="dash-card">
-            <div class="dash-card-title">Dettaglio mensile + previsione</div>
-            <div style="overflow-x:auto;">
+            <h2 class="dash-card-title">Dettaglio mensile con previsione</h2>
+            <div class="scroll-x">
               <table class="riepilogo-table" id="cfTabella"></table>
             </div>
           </div>
@@ -866,21 +736,16 @@
 
     <!-- ── SEZIONE: Patrimonio ──────────────────────────────────── -->
     <section class="section" id="sec-patrimonio">
-      <div class="section-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+      <div class="section-header">
         <div>
           <h1 class="section-title">Patrimonio</h1>
           <p class="section-subtitle">Attivi, passivi e patrimonio netto.</p>
         </div>
-        <button class="btn-reload" id="btnPatEdit">
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-            <path d="M10 2l2 2-7.5 7.5H2.5V9.5L10 2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
-          </svg>
-          Modifica patrimonio
-        </button>
+        <button type="button" class="btn" id="btnPatEdit"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Modifica patrimonio</button>
       </div>
 
       <!-- KPI cards -->
-      <div class="kpi-grid" style="margin-bottom:20px;">
+      <div class="kpi-grid">
         <div class="kpi-card">
           <span class="kpi-label">Totale attivi</span>
           <span class="kpi-value kpi-green" id="patKpiAttivi">—</span>
@@ -899,21 +764,19 @@
       <div class="dash-main">
         <div class="dash-left">
           <div class="dash-card">
-            <div class="dash-card-title">Composizione patrimonio</div>
-            <div style="display:flex;gap:20px;align-items:center;">
-              <div style="flex:0 0 280px;height:380px;position:relative;"><canvas id="patChartDonut"></canvas></div>
-              <div id="patDonutLegend" style="flex:1;overflow-y:auto;max-height:380px;"></div>
-            </div>
+            <h2 class="dash-card-title">Composizione patrimonio</h2>
+            <div class="chart-wrap"><canvas id="patChartDonut"></canvas></div>
+            <div class="pat-legend" id="patDonutLegend"></div>
           </div>
         </div>
         <div class="dash-right">
-          <div class="dash-card" style="margin-bottom:16px;">
-            <div class="dash-card-title">Attivi</div>
-            <div style="overflow-x:auto;"><table class="riepilogo-table" id="patTabellaAttivi"></table></div>
+          <div class="dash-card">
+            <h2 class="dash-card-title">Attivi</h2>
+            <div class="scroll-x"><table class="riepilogo-table" id="patTabellaAttivi"></table></div>
           </div>
           <div class="dash-card">
-            <div class="dash-card-title">Passivi</div>
-            <div style="overflow-x:auto;"><table class="riepilogo-table" id="patTabellaPassivi"></table></div>
+            <h2 class="dash-card-title">Passivi</h2>
+            <div class="scroll-x"><table class="riepilogo-table" id="patTabellaPassivi"></table></div>
           </div>
         </div>
       </div>
@@ -929,10 +792,10 @@
       </div>
 
       <!-- KPI -->
-      <div class="kpi-grid" style="margin-bottom:20px;">
+      <div class="kpi-grid">
         <div class="kpi-card">
           <span class="kpi-label">Spesa in arrivo</span>
-          <span class="kpi-value" id="calKpiProssima" style="font-size:16px;">—</span>
+          <span class="kpi-value kpi-text" id="calKpiProssima">—</span>
           <span class="kpi-sub" id="calKpiProssimaSub"></span>
         </div>
         <div class="kpi-card">
@@ -947,312 +810,251 @@
         </div>
       </div>
 
-      <!-- Navigazione mese -->
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-        <button class="btn-reset" id="calPrevMonth" style="padding:6px 14px;">‹ Prec</button>
-        <span id="calMonthLabel" style="font-weight:600;font-size:15px;"></span>
-        <button class="btn-reset" id="calNextMonth" style="padding:6px 14px;">Succ ›</button>
-      </div>
-
-      <!-- Griglia calendario -->
-      <div class="dash-card" style="margin-bottom:20px;">
-        <div id="calGrid" style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;"></div>
+      <!-- Mese -->
+      <div class="dash-card">
+        <div class="cal-nav">
+          <button type="button" class="btn-icon" id="calPrevMonth" aria-label="Mese precedente"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button>
+          <h2 id="calMonthLabel" aria-live="polite"></h2>
+          <button type="button" class="btn-icon" id="calNextMonth" aria-label="Mese successivo"><svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></button>
+        </div>
+        <div class="cal-grid" id="calGrid"></div>
       </div>
 
       <!-- Prossime spese -->
-      <div class="dash-card" style="margin-bottom:20px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
-          <div class="dash-card-title" style="margin-bottom:0;">Spese ricorrenti</div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <div id="ricRangePills" style="display:flex;gap:6px;flex-wrap:wrap;">
-              <div class="u-pill" data-range="7">Settimana</div>
-              <div class="u-pill active" data-range="31">Mese</div>
-              <div class="u-pill" data-range="365">Anno</div>
+      <div class="dash-card">
+        <div class="card-head">
+          <h2 class="dash-card-title">Spese ricorrenti</h2>
+          <div class="card-tools">
+            <div class="seg" id="ricRangePills">
+              <button type="button" data-range="7">Settimana</button>
+              <button type="button" class="active" data-range="31">Mese</button>
+              <button type="button" data-range="365">Anno</button>
             </div>
-            <button class="btn-reload" id="btnRicEdit">
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-                <path d="M10 2l2 2-7.5 7.5H2.5V9.5L10 2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
-              </svg>
-              Gestisci
-            </button>
+            <button type="button" class="btn" id="btnRicEdit"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Gestisci</button>
           </div>
         </div>
         <div id="ricUpcomingList"></div>
       </div>
 
       <!-- Grafico linee con slider -->
-      <div class="dash-card" style="margin-bottom:20px;">
-        <div class="dash-card-title">Entrate e uscite nel tempo</div>
+      <div class="dash-card">
+        <h2 class="dash-card-title">Entrate e uscite nel tempo</h2>
         <div class="chart-wrap" style="height:240px;"><canvas id="calChartLine"></canvas></div>
-        <div style="margin-top:16px;">
-          <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-secondary);margin-bottom:14px;">
-            <span>Intervallo visualizzato</span>
-            <span id="calRangeLabel" style="font-family:'Space Mono',monospace;font-size:11px;">—</span>
-          </div>
-          <!-- Dual-handle slider -->
-          <div id="calSliderWrap" style="position:relative;height:20px;margin:0 10px;">
-            <div style="position:absolute;top:50%;left:0;right:0;height:4px;background:var(--bg3);border-radius:2px;transform:translateY(-50%);"></div>
-            <div id="calTrackFill" style="position:absolute;top:50%;height:4px;background:var(--accent-blue);border-radius:2px;transform:translateY(-50%);left:0%;width:100%;"></div>
-            <div id="calThumbL" style="position:absolute;top:50%;width:18px;height:18px;border-radius:50%;background:var(--accent-blue);border:2px solid var(--bg1);transform:translate(-50%,-50%);cursor:ew-resize;box-shadow:0 1px 6px rgba(0,0,0,0.4);left:0%;z-index:2;"></div>
-            <div id="calThumbR" style="position:absolute;top:50%;width:18px;height:18px;border-radius:50%;background:var(--accent-blue);border:2px solid var(--bg1);transform:translate(-50%,-50%);cursor:ew-resize;box-shadow:0 1px 6px rgba(0,0,0,0.4);left:100%;z-index:2;"></div>
-          </div>
+        <div class="range-head"><span>Intervallo visualizzato</span><span id="calRangeLabel"></span></div>
+        <div class="range" id="calSliderWrap">
+          <div class="range-track"></div>
+          <div class="range-fill" id="calTrackFill"></div>
+          <div class="range-thumb" id="calThumbL" role="slider" tabindex="0" aria-label="Inizio intervallo" style="left:0%"></div>
+          <div class="range-thumb" id="calThumbR" role="slider" tabindex="0" aria-label="Fine intervallo" style="left:100%"></div>
         </div>
       </div>
 
       <!-- Heatmap spese -->
       <div class="dash-card">
-        <div class="dash-card-title">Heatmap spese</div>
-        <div id="calHeatmap" style="padding:4px 0;"></div>
+        <h2 class="dash-card-title">Spese giorno per giorno</h2>
+        <div class="hm-year scroll-x" id="calHeatmap"></div>
       </div>
 
     </section>
-
-    <!-- Popup giorno -->
-    <div id="calPopup" style="display:none;position:fixed;inset:0;z-index:500;align-items:center;justify-content:center;background:rgba(0,0,0,0.55);backdrop-filter:blur(4px);">
-      <div style="background:var(--bg2);border:1px solid var(--border-idle);border-radius:16px;padding:24px;width:360px;max-width:90vw;max-height:80vh;overflow-y:auto;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-          <span style="font-weight:600;font-size:14px;">Spese del giorno</span>
-          <button onclick="document.getElementById('calPopup').style.display='none'" style="background:none;border:none;cursor:pointer;color:var(--text-secondary);font-size:18px;">✕</button>
-        </div>
-        <div id="calPopupBody"></div>
-      </div>
-    </div>
-
 
   </main>
 </div>
 
 <!-- ═══ BOTTOM NAV (solo mobile) ══════════════════════════════════ -->
-<nav class="bottom-nav" id="bottomNav">
-  <div class="bnav-item active" data-section="inserimento">
-    <svg viewBox="0 0 18 18" fill="none">
-      <rect x="2" y="2" width="14" height="14" rx="3" stroke="currentColor" stroke-width="1.4"/>
-      <line x1="9" y1="6" x2="9" y2="12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-      <line x1="6" y1="9" x2="12" y2="9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-    </svg>
-    Aggiungi
-  </div>
-  <div class="bnav-item" data-section="elenco">
-    <svg viewBox="0 0 18 18" fill="none">
-      <line x1="3" y1="5" x2="15" y2="5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-      <line x1="3" y1="9" x2="15" y2="9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-      <line x1="3" y1="13" x2="10" y2="13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-    </svg>
-    Elenco
-  </div>
-  <div class="bnav-item" data-section="calendario">
-    <svg viewBox="0 0 18 18" fill="none">
-      <rect x="2" y="4" width="14" height="12" rx="2" stroke="currentColor" stroke-width="1.4"/>
-      <line x1="6"  y1="2" x2="6"  y2="6"  stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-      <line x1="12" y1="2" x2="12" y2="6"  stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-      <line x1="2"  y1="8" x2="16" y2="8"  stroke="currentColor" stroke-width="1.4"/>
-    </svg>
-    Calendario
-  </div>
-  <div class="bnav-item" data-section="annuale">
-    <svg viewBox="0 0 18 18" fill="none">
-      <line x1="3"  y1="15" x2="3"  y2="9"  stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-      <line x1="7"  y1="15" x2="7"  y2="5"  stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-      <line x1="11" y1="15" x2="11" y2="11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-      <line x1="15" y1="15" x2="15" y2="3"  stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-    </svg>
-    Annuale
-  </div>
-  <div class="bnav-item" id="bnavMenu">
-    <svg viewBox="0 0 18 18" fill="none">
-      <line x1="3" y1="5"  x2="15" y2="5"  stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-      <line x1="3" y1="9"  x2="15" y2="9"  stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-      <line x1="3" y1="13" x2="15" y2="13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-    </svg>
-    Altro
-  </div>
+<nav class="bottom-nav" id="bottomNav" aria-label="Sezioni principali">
+  <button type="button" class="bnav-item active" data-section="inserimento"><svg class="ic" aria-hidden="true"><use href="#i-add"/></svg>Aggiungi</button>
+  <button type="button" class="bnav-item" data-section="elenco"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Elenco</button>
+  <button type="button" class="bnav-item" data-section="calendario"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg>Calendario</button>
+  <button type="button" class="bnav-item" data-section="annuale"><svg class="ic" aria-hidden="true"><use href="#i-bars"/></svg>Annuale</button>
+  <button type="button" class="bnav-item" id="bnavMenu"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg>Altro</button>
 </nav>
 
-<!-- Modal import CSV spese -->
-<div class="modal-overlay" id="csvImportModal" style="display:none;">
-  <div class="modal-box" style="width:420px;max-width:calc(100vw - 32px);">
-    <p class="modal-title">Importa spese da CSV</p>
-    <div class="csv-istruzioni">
-      <p>Il file deve avere queste colonne (una riga per spesa):</p>
-      <code>Data;Costo;Descrizione;Categoria;Tipo</code>
+<!-- ═══ MODALI ════════════════════════════════════════════════════
+     data-close / data-dismiss: chiudono · data-guard: chiede conferma
+     se ci sono modifiche non salvate (vedi "Modali" in app.js) -->
+<dialog class="modal modal-md" id="csvImportModal" aria-labelledby="csvImportModalT" autofocus>
+  <header class="modal-head">
+    <div><h2 class="modal-title" id="csvImportModalT">Importa spese da CSV</h2></div>
+    <button type="button" class="btn-icon" data-close aria-label="Chiudi"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </header>
+  <div class="modal-body">
+    <div class="doc">
+      <p>Il file deve avere queste colonne, una riga per spesa:</p>
+      <code class="code-line">Data;Costo;Descrizione;Categoria;Tipo</code>
       <ul>
         <li><strong>Data</strong>: <code>gg/mm/aaaa</code> oppure <code>aaaa-mm-gg</code></li>
-        <li><strong>Costo</strong>: virgola o punto come decimale (es. <code>12,50</code>)</li>
+        <li><strong>Costo</strong>: virgola o punto come decimale, es. <code>12,50</code></li>
         <li><strong>Tipo</strong>: <code>Uscite</code> o <code>Entrate</code></li>
-        <li>Separatore <code>;</code> o <code>,</code> — la prima riga di intestazione è facoltativa</li>
+        <li>Separatore <code>;</code> o <code>,</code>. La riga di intestazione è facoltativa</li>
       </ul>
-      <p>Prima di salvare viene mostrata un'anteprima: righe valide, righe scartate con il motivo, avvisi e possibili doppioni.</p>
-    </div>
-    <div class="modal-actions" style="margin-top:16px;">
-      <button class="btn-reset" id="csvImpAnnulla">Annulla</button>
-      <button class="btn-reload" id="btnCsvTemplate">Scarica modello</button>
-      <button class="btn-submit" id="btnCsvChooseFile">Scegli file…</button>
+      <p>Prima di salvare vedi un'anteprima: righe valide, righe scartate con il motivo, avvisi e possibili doppioni.</p>
     </div>
   </div>
-</div>
+  <footer class="modal-foot">
+    <button type="button" class="btn btn-ghost push" id="btnCsvTemplate">Scarica modello</button>
+    <button type="button" class="btn" data-dismiss>Annulla</button>
+    <button type="button" class="btn btn-primary" id="btnCsvChooseFile">Scegli file</button>
+  </footer>
+</dialog>
 
-<!-- Modal anteprima/report import CSV spese -->
-<div class="modal-overlay" id="csvReportModal" style="display:none;">
-  <div class="modal-box csv-report-box">
-    <p class="modal-title">Anteprima import CSV</p>
-    <p class="modal-sub" id="csvRepFile"></p>
+<dialog class="modal modal-lg" id="csvReportModal" aria-labelledby="csvReportModalT" autofocus>
+  <header class="modal-head">
+    <div><h2 class="modal-title" id="csvReportModalT">Anteprima importazione</h2><p id="csvRepFile"></p></div>
+    <button type="button" class="btn-icon" data-close aria-label="Chiudi"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </header>
+  <div class="modal-body">
     <div class="csv-stats" id="csvRepStats"></div>
-    <div class="csv-rep-body" id="csvRepBody"></div>
-    <label class="checkbox-wrap" id="csvSkipDupWrap" style="margin-top:12px;">
-      <input type="checkbox" id="csvSkipDup" checked>
-      <span class="checkbox-custom"></span>
-      <span class="checkbox-label" id="csvSkipDupLabel">Escludi i possibili doppioni</span>
-    </label>
-    <div class="form-feedback" id="csvRepFeedback"></div>
-    <div class="modal-actions" style="margin-top:16px;">
-      <button class="btn-reset" id="csvRepAnnulla">Annulla</button>
-      <button class="btn-reload" id="csvRepScarta" title="Scarica le righe scartate per correggerle">Scarica scartate</button>
-      <button class="btn-submit" id="csvRepImporta">Importa</button>
-    </div>
+    <label class="check" id="csvSkipDupWrap"><input type="checkbox" id="csvSkipDup" checked><span id="csvSkipDupLabel">Escludi i possibili doppioni</span></label>
+    <div class="form-feedback" id="csvRepFeedback" role="alert"></div>
+    <div class="scroll-x" id="csvRepBody"></div>
   </div>
-</div>
+  <footer class="modal-foot">
+    <button type="button" class="btn btn-ghost push" id="csvRepScarta" title="Scarica le righe scartate per correggerle">Scarica righe scartate</button>
+    <button type="button" class="btn" data-dismiss>Annulla</button>
+    <button type="button" class="btn btn-primary" id="csvRepImporta">Importa</button>
+  </footer>
+</dialog>
 
-<!-- Modal modifica voce (singola o di gruppo) -->
-<div class="modal-overlay" id="editModal" style="display:none;">
-  <div class="modal-box" style="width:420px;max-width:calc(100vw - 32px);">
-    <p class="modal-title" id="emTitle">Modifica voce</p>
-    <p class="modal-sub" id="emSub" style="margin-bottom:14px;"></p>
-    <div style="display:flex;flex-direction:column;gap:12px;">
-      <div id="emSingleFields" style="display:flex;flex-direction:column;gap:12px;">
+<dialog class="modal" id="editModal" aria-labelledby="emTitle" autofocus data-guard>
+  <header class="modal-head">
+    <div><h2 class="modal-title" id="emTitle">Modifica voce</h2></div>
+    <button type="button" class="btn-icon" data-close aria-label="Chiudi"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </header>
+  <div class="modal-body">
+    <p class="modal-lead" id="emSub" hidden>I campi lasciati su "invariato" non vengono toccati.</p>
+    <div class="form-stack">
+      <div class="form-stack" id="emSingleFields">
         <div class="form-row">
-          <div class="form-group">
-            <label class="form-label">Data</label>
-            <input class="form-input" type="date" id="emData">
-          </div>
-          <div class="form-group">
-            <label class="form-label">Costo (€)</label>
-            <input class="form-input" type="text" inputmode="decimal" id="emCosto" placeholder="es. 1850,00">
-          </div>
+          <div class="form-group"><label class="form-label" for="emData">Data</label><input class="form-input" type="date" id="emData"></div>
+          <div class="form-group"><label class="form-label" for="emCosto">Costo (€)</label><input class="form-input" type="text" inputmode="decimal" id="emCosto" placeholder="es. 1850,00"></div>
         </div>
-        <div class="form-group">
-          <label class="form-label">Descrizione</label>
-          <input class="form-input" type="text" id="emDesc">
-        </div>
+        <div class="form-group"><label class="form-label" for="emDesc">Descrizione</label><input class="form-input" type="text" id="emDesc"></div>
       </div>
       <div class="form-row">
-        <div class="form-group">
-          <label class="form-label">Categoria</label>
-          <select class="filter-select" id="emCategoria"></select>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Tipo</label>
-          <select class="filter-select" id="emTipo"></select>
-        </div>
+        <div class="form-group"><label class="form-label" for="emCategoria">Categoria</label><select class="filter-select" id="emCategoria"></select></div>
+        <div class="form-group"><label class="form-label" for="emTipo">Tipo</label><select class="filter-select" id="emTipo"></select></div>
       </div>
-      <div class="form-feedback" id="emFeedback"></div>
     </div>
-    <div class="modal-actions" style="margin-top:16px;">
-      <button class="btn-reset" id="emAnnulla">Annulla</button>
-      <button class="btn-submit" id="emSalva">Salva</button>
-    </div>
+    <div class="form-feedback" id="emFeedback" role="alert"></div>
   </div>
-</div>
+  <footer class="modal-foot">
+    <button type="button" class="btn" data-dismiss>Annulla</button>
+    <button type="button" class="btn btn-primary" id="emSalva">Salva</button>
+  </footer>
+</dialog>
 
-<!-- Modal import CSV mutuo -->
-<div class="modal-overlay" id="mutuoCsvModal" style="display:none;">
-  <div class="modal-box" style="width:440px;max-width:calc(100vw - 32px);">
-    <p class="modal-title">Importa piano di ammortamento da CSV</p>
-    <div class="csv-istruzioni">
-      <p>Il file deve avere le stesse colonne della tabella (una riga per rata):</p>
-      <code>Nr;Data;Debito;Debito pagato;Percentuale;Rata;Interesse;Capitale;Pagata</code>
+<dialog class="modal modal-md" id="mutuoCsvModal" aria-labelledby="mutuoCsvModalT" autofocus>
+  <header class="modal-head">
+    <div><h2 class="modal-title" id="mutuoCsvModalT">Importa piano di ammortamento</h2></div>
+    <button type="button" class="btn-icon" data-close aria-label="Chiudi"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </header>
+  <div class="modal-body">
+    <div class="doc">
+      <p>Il file deve avere le stesse colonne della tabella, una riga per rata:</p>
+      <code class="code-line">Nr;Data;Debito;Debito pagato;Percentuale;Rata;Interesse;Capitale;Pagata</code>
       <ul>
         <li><strong>Data</strong>: <code>gg/mm/aaaa</code> oppure <code>aaaa-mm-gg</code></li>
         <li><strong>Debito</strong>: debito residuo prima della rata</li>
         <li>Importi con punto o virgola decimale; <strong>Pagata</strong> può restare vuota</li>
-        <li>Separatore <code>;</code> o <code>,</code> — la prima riga di intestazione è facoltativa</li>
+        <li>Separatore <code>;</code> o <code>,</code>. La riga di intestazione è facoltativa</li>
       </ul>
-      <p>L'import sostituisce l'intero piano esistente (viene chiesta conferma).</p>
-    </div>
-    <div class="modal-actions" style="margin-top:16px;">
-      <button class="btn-reset" id="mutuoCsvAnnulla">Annulla</button>
-      <button class="btn-reload" id="btnMutuoCsvTemplate">Scarica modello</button>
-      <button class="btn-submit" id="btnMutuoChooseFile">Scegli file…</button>
+      <p>L'importazione sostituisce l'intero piano esistente, dopo una conferma.</p>
     </div>
   </div>
-</div>
+  <footer class="modal-foot">
+    <button type="button" class="btn btn-ghost push" id="btnMutuoCsvTemplate">Scarica modello</button>
+    <button type="button" class="btn" data-dismiss>Annulla</button>
+    <button type="button" class="btn btn-primary" id="btnMutuoChooseFile">Scegli file</button>
+  </footer>
+</dialog>
 
-<!-- Modal spese ricorrenti -->
-<div class="modal-overlay" id="ricModal" style="display:none;">
-  <div class="modal-box" style="width:560px;max-width:calc(100vw - 32px);max-height:calc(100vh - 60px);display:flex;flex-direction:column;">
-    <p class="modal-title">Spese ricorrenti</p>
-    <p class="modal-sub" style="margin-bottom:14px;">Nome, importo stimato, frequenza e prossima scadenza. Un mese prima della scadenza compare un promemoria.</p>
-    <div id="ricEditList" style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;flex:1;min-height:0;margin-bottom:12px;"></div>
-    <button class="btn-reload" id="ricAddRow" style="align-self:flex-start;">+ Aggiungi ricorrenza</button>
-    <div class="modal-actions" style="margin-top:16px;">
-      <button class="btn-reset" id="ricAnnulla">Annulla</button>
-      <button class="btn-submit" id="ricSalva">Salva</button>
-    </div>
+<dialog class="modal modal-lg" id="ricModal" aria-labelledby="ricModalT" autofocus data-guard>
+  <header class="modal-head">
+    <div><h2 class="modal-title" id="ricModalT">Spese ricorrenti</h2></div>
+    <button type="button" class="btn-icon" data-close aria-label="Chiudi"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </header>
+  <div class="modal-body">
+    <p class="modal-lead">Nome, importo stimato, frequenza e prossima scadenza. Un mese prima compare un promemoria.</p>
+    <div class="edit-list" id="ricEditList"></div>
+    <button type="button" class="btn" id="ricAddRow"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Aggiungi ricorrenza</button>
+    <div class="form-feedback" id="ricFeedback" role="alert"></div>
   </div>
-</div>
+  <footer class="modal-foot">
+    <button type="button" class="btn" data-dismiss>Annulla</button>
+    <button type="button" class="btn btn-primary" id="ricSalva">Salva</button>
+  </footer>
+</dialog>
 
-<!-- Modal configurazione mutuo -->
-<div class="modal-overlay" id="mutuoModal" style="display:none;">
-  <div class="modal-box" style="width:380px;max-width:calc(100vw - 32px);">
-    <p class="modal-title">Configura mutuo</p>
-    <p class="modal-sub" style="margin-bottom:16px;">Genera il piano di ammortamento (rata costante). Sostituisce il piano esistente.</p>
-    <div style="display:flex;flex-direction:column;gap:12px;">
-      <div class="form-group">
-        <label class="form-label">Debito iniziale (€)</label>
-        <input class="form-input" type="number" id="mcDebito" min="0" step="0.01" placeholder="es. 120000">
-      </div>
-      <div class="form-group">
-        <label class="form-label">Rata mensile (€)</label>
-        <input class="form-input" type="number" id="mcRata" min="0" step="0.01" placeholder="es. 550">
-      </div>
-      <div class="form-group">
-        <label class="form-label">Tasso annuo (%)</label>
-        <input class="form-input" type="number" id="mcTasso" min="0" step="0.01" placeholder="es. 2.5">
+<dialog class="modal" id="mutuoModal" aria-labelledby="mutuoModalT" autofocus data-guard>
+  <header class="modal-head">
+    <div><h2 class="modal-title" id="mutuoModalT">Configura mutuo</h2></div>
+    <button type="button" class="btn-icon" data-close aria-label="Chiudi"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </header>
+  <div class="modal-body">
+    <p class="modal-lead">Genera il piano di ammortamento a rata costante. Sostituisce il piano esistente.</p>
+    <div class="form-stack">
+      <div class="form-group"><label class="form-label" for="mcDebito">Debito iniziale (€)</label><input class="form-input" type="number" inputmode="decimal" id="mcDebito" min="0" step="0.01" placeholder="es. 120000"></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label" for="mcRata">Rata mensile (€)</label><input class="form-input" type="number" inputmode="decimal" id="mcRata" min="0" step="0.01" placeholder="es. 550"></div>
+        <div class="form-group"><label class="form-label" for="mcTasso">Tasso annuo (%)</label><input class="form-input" type="number" inputmode="decimal" id="mcTasso" min="0" step="0.01" placeholder="es. 2,5"></div>
       </div>
       <div class="form-row">
-        <div class="form-group">
-          <label class="form-label">Giorno di pagamento</label>
-          <input class="form-input" type="number" id="mcGiorno" min="1" max="28" value="1">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Prima rata</label>
-          <input class="form-input" type="month" id="mcPrimaRata">
-        </div>
+        <div class="form-group"><label class="form-label" for="mcGiorno">Giorno di pagamento</label><input class="form-input" type="number" inputmode="numeric" id="mcGiorno" min="1" max="28" value="1"></div>
+        <div class="form-group"><label class="form-label" for="mcPrimaRata">Prima rata</label><input class="form-input" type="month" id="mcPrimaRata"></div>
       </div>
-      <div class="form-feedback" id="mcFeedback"></div>
     </div>
-    <div class="modal-actions" style="margin-top:16px;">
-      <button class="btn-reset" id="mcAnnulla">Annulla</button>
-      <button class="btn-submit" id="mcGenera">Genera piano</button>
-    </div>
+    <div class="form-feedback" id="mcFeedback" role="alert"></div>
   </div>
-</div>
+  <footer class="modal-foot">
+    <button type="button" class="btn" data-dismiss>Annulla</button>
+    <button type="button" class="btn btn-primary" id="mcGenera">Genera piano</button>
+  </footer>
+</dialog>
 
-<!-- Modal modifica patrimonio -->
-<div class="modal-overlay" id="patModal" style="display:none;">
-  <div class="modal-box" style="width:520px;max-width:calc(100vw - 32px);max-height:calc(100vh - 60px);display:flex;flex-direction:column;">
-    <p class="modal-title">Modifica patrimonio</p>
-    <p class="modal-sub" style="margin-bottom:14px;">Attivi e passivi: nome, tipologia e valore attuale.</p>
-    <div id="patEditList" style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;flex:1;min-height:0;margin-bottom:12px;"></div>
-    <button class="btn-reload" id="patAddRow" style="align-self:flex-start;">+ Aggiungi voce</button>
-    <div class="modal-actions" style="margin-top:16px;">
-      <button class="btn-reset" id="patAnnulla">Annulla</button>
-      <button class="btn-submit" id="patSalva">Salva</button>
-    </div>
+<dialog class="modal modal-md" id="patModal" aria-labelledby="patModalT" autofocus data-guard>
+  <header class="modal-head">
+    <div><h2 class="modal-title" id="patModalT">Modifica patrimonio</h2></div>
+    <button type="button" class="btn-icon" data-close aria-label="Chiudi"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </header>
+  <div class="modal-body">
+    <p class="modal-lead">Attivi e passivi: nome, tipologia e valore attuale.</p>
+    <div class="edit-list" id="patEditList"></div>
+    <button type="button" class="btn" id="patAddRow"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Aggiungi voce</button>
+    <div class="form-feedback" id="patFeedback" role="alert"></div>
   </div>
-</div>
+  <footer class="modal-foot">
+    <button type="button" class="btn" data-dismiss>Annulla</button>
+    <button type="button" class="btn btn-primary" id="patSalva">Salva</button>
+  </footer>
+</dialog>
 
-<!-- Modal eliminazione — fuori dal layout per evitare conflitti con position:fixed -->
-<div class="modal-overlay" id="deleteModal" style="display:none;">
-  <div class="modal-box">
-    <p class="modal-title" id="modalTitle">Eliminare questa voce?</p>
-    <p class="modal-sub" id="modalDesc"></p>
-    <div class="modal-actions">
-      <button class="btn-reset" id="btnCancelDelete">Annulla</button>
-      <button class="btn-delete-confirm" id="btnConfirmDelete">Elimina</button>
-    </div>
+<dialog class="modal" id="calPopup" aria-labelledby="calPopupT" autofocus>
+  <header class="modal-head">
+    <div><h2 class="modal-title" id="calPopupT"></h2><p id="calPopupSub"></p></div>
+    <button type="button" class="btn-icon" data-close aria-label="Chiudi"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </header>
+  <div class="modal-body" id="calPopupBody">
+
   </div>
-</div>
+  <footer class="modal-foot">
+    <button type="button" class="btn btn-primary btn-block" id="calPopupAdd"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Nuova spesa</button>
+  </footer>
+</dialog>
 
+<!-- Conferme e avvisi: sostituisce alert() e confirm() ovunque -->
+<dialog class="modal modal-sm modal-ask" id="askModal" role="alertdialog" aria-labelledby="askTitle" aria-describedby="askText">
+  <div class="modal-body">
+    <h2 class="modal-title" id="askTitle"></h2>
+    <p id="askText"></p>
+    <div class="form-feedback" id="askFeedback" role="alert"></div>
+  </div>
+  <footer class="modal-foot">
+    <button type="button" class="btn" id="askCancel" data-dismiss>Annulla</button>
+    <button type="button" class="btn" id="askOk"></button>
+  </footer>
+</dialog>
+
+<div class="toast-root" id="toastRoot" aria-live="polite"></div>
 
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
@@ -1268,5 +1070,6 @@
     }
   });
 </script>
-<script src="app.js?v=20261014b"></script>
+<script src="app.js?v=20261229b"></script>
+</body>
 </html>
